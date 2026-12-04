@@ -180,6 +180,8 @@ Keep the core business logic independent of the voice framework so it can be reu
 
 ## **6.1 High-level architecture diagram**
 
+```mermaid
+
 flowchart TD
     A[Caller: Phone or Browser] --> B[Twilio Voice]
     B --> C[Conversation Relay]
@@ -200,7 +202,8 @@ flowchart TD
 
     D --> M[Call Session State]
     M --> J
-
+ ```
+   
 ## **6.2 Three separate AI/business responsibilities**
 
 This separation is critical.
