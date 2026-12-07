@@ -53,3 +53,25 @@ variable "max_concurrent_calls" {
     error_message = "The concurrency must be a positive integer."
   }
 }
+
+variable "github_oidc_provider_arn" {
+  description = "Existing GitHub Actions OIDC provider ARN, or null to omit the deployment role."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_oidc_provider_arn == null ? true : can(regex("^arn:[a-z0-9-]+:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com$", var.github_oidc_provider_arn))
+    error_message = "Use the ARN of this account's token.actions.githubusercontent.com OIDC provider."
+  }
+}
+
+variable "github_oidc_subject" {
+  description = "Exact OIDC subject for the repository's main branch."
+  type        = string
+  default     = "repo:aashanashanu@40718923/earth-on-trial@1484006356:ref:refs/heads/main"
+
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9_.@-]+/[A-Za-z0-9_.@-]+:ref:refs/heads/main$", var.github_oidc_subject))
+    error_message = "Use an exact GitHub repository subject for refs/heads/main without wildcards."
+  }
+}

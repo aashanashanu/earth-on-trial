@@ -160,6 +160,27 @@ After cost approval:
 
 For an API update, rebuild and push `:latest` and restart the service using the command above; restarting during calls interrupts them. For a dashboard update, rebuild, sync, and invalidate as above. Check CloudWatch and Systems Manager command status for errors.
 
+### Automatic GitHub deployment
+
+The GitHub Actions workflow deploys pushes to `main` and can also be started manually from `main`. It tests and builds the application, pushes the API image to ECR, restarts the single instance, checks `/health`, uploads the dashboard, and waits for CloudFront invalidation. It does **not** apply Terraform. Every deployment restarts the API and can interrupt calls or lose in-memory call state. Protect `main` and restrict who can change workflows and repository variables: the deployment role can run commands on the API instance.
+
+After approving costs and provisioning the infrastructure:
+
+1. In AWS IAM, use the existing GitHub OIDC identity provider if present, or create one with provider URL `https://token.actions.githubusercontent.com` and audience `sts.amazonaws.com`. Set Terraform's `github_oidc_provider_arn` variable to that provider's ARN and review/apply the updated plan. Keep this value configured for subsequent Terraform runs (for example, in the ignored `terraform.tfvars` file), or Terraform will plan to remove the role. Terraform creates a deployment role scoped to this repository's `main` branch and these deployment resources. The default trust subject uses this repository's immutable GitHub owner and repository IDs; if GitHub is configured to emit a different subject format, set `github_oidc_subject` to the exact main-branch subject instead. Do not use a wildcard.
+2. In GitHub **Settings → Secrets and variables → Actions → Variables**, add the following repository variables. Use Terraform outputs from `infrastructure/aws`; `AWS_REGION` must match the Terraform region.
+
+   | GitHub variable | Value |
+   | --- | --- |
+   | `AWS_REGION` | AWS region, for example `us-east-2` |
+   | `AWS_ROLE_ARN` | `github_deployment_role_arn` output |
+   | `API_REPOSITORY` | `api_repository_url` output |
+   | `DASHBOARD_BUCKET` | `dashboard_bucket` output |
+   | `DISTRIBUTION_ID` | `distribution_id` output |
+   | `API_INSTANCE_ID` | `api_instance_id` output |
+   | `PUBLIC_URL` | `public_url` output, without a trailing slash |
+
+No long-lived AWS keys or Twilio secrets belong in GitHub variables. Until the role and variables are configured, deployment runs fail with a configuration error; after setup, start the workflow manually or push to `main`. Check the Actions run for deployment errors. GitHub Actions and AWS usage may incur charges.
+
 When finished, back up any data you need and run `terraform destroy` from `infrastructure/aws`. Terraform will not delete a non-empty dashboard bucket or ECR repository automatically; empty those specific resources first if their contents can be discarded. Destroying the DynamoDB tables permanently deletes report data. Delete separately created secret parameters and review remaining billable resources and logs afterwards.
 
 ### MVP boundary and acceptance criteria

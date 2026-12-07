@@ -21,3 +21,7 @@ output "api_instance_id" {
 output "secret_parameter_prefix" {
   value = "/${var.name}/secrets/"
 }
+
+output "github_deployment_role_arn" {
+  value = try(aws_iam_role.github_deploy[0].arn, null)
+}
