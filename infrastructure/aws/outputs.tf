@@ -1,21 +1,21 @@
 output "public_url" {
-  value = "https://${aws_cloudfront_distribution.main.domain_name}"
+  value = module.delivery.public_url
 }
 
 output "dashboard_bucket" {
-  value = aws_s3_bucket.dashboard.bucket
+  value = module.delivery.dashboard_bucket
 }
 
 output "distribution_id" {
-  value = aws_cloudfront_distribution.main.id
+  value = module.delivery.distribution_id
 }
 
 output "api_repository_url" {
-  value = aws_ecr_repository.api.repository_url
+  value = module.storage.api_repository_url
 }
 
 output "api_instance_id" {
-  value = aws_instance.api.id
+  value = module.compute.instance_id
 }
 
 output "secret_parameter_prefix" {
@@ -23,5 +23,5 @@ output "secret_parameter_prefix" {
 }
 
 output "github_deployment_role_arn" {
-  value = try(aws_iam_role.github_deploy[0].arn, null)
+  value = module.github_deploy.role_arn
 }

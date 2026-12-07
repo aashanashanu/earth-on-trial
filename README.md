@@ -6,6 +6,16 @@ EARTH: ON TRIAL is a voice-first experience in which callers defend humanity bef
 
 Both dialogue and evidence evaluation use Amazon Nova 2 Lite on Amazon Bedrock. Evaluator responses are parsed and validated in application code because Nova 2 Lite does not support Bedrock's enforced structured outputs. Live Twilio and Bedrock behavior, DynamoDB persistence, and paid-service costs remain unverified until explicitly approved tests are run.
 
+## Documentation
+
+- [Architecture and data flow](docs/architecture.md)
+- [AWS infrastructure](docs/infrastructure.md)
+- [API and integration reference](docs/api.md)
+- [Development and testing](docs/development.md)
+- [Operations and deployment](docs/operations.md)
+- [Security, privacy, and cost controls](docs/security-privacy.md)
+- [Product requirements](Project_Requirement_Doccument.md) and [implementation plan](plan.md)
+
 ## Phase 1: local project foundation
 
 ### Requirements
@@ -114,7 +124,7 @@ The implementation and offline tests are complete for Phases 4–6. The DynamoDB
 
 ## Optional hackathon deployment on AWS
 
-The Terraform configuration in `infrastructure/aws` creates a CloudFront HTTPS URL, a private S3 dashboard, one EC2 API instance in a private subnet, three DynamoDB tables with TTL, and an ECR repository. CloudFront uses a VPC origin for the API, including its WebSocket route. **The CloudFront-to-EC2 hop uses unencrypted HTTP within the private network**, not end-to-end TLS. The origin security group permits the CloudFront managed prefix list, not just this distribution.
+The modular Terraform configuration in `infrastructure/aws` creates a CloudFront HTTPS URL, a private S3 dashboard, one EC2 API instance in a private subnet, three DynamoDB tables with TTL, and an ECR repository. See the [module and state-migration guide](docs/infrastructure.md#terraform-modules) when upgrading an existing deployment. CloudFront uses a VPC origin for the API, including its WebSocket route. **The CloudFront-to-EC2 hop uses unencrypted HTTP within the private network**, not end-to-end TLS. The origin security group permits the CloudFront managed prefix list, not just this distribution.
 
 This is a single-instance demonstration, not a production or high-availability deployment. A NAT gateway provides outbound access to Twilio and AWS and incurs hourly and data-processing charges even when idle. EC2, public IP, EBS, CloudFront, S3, ECR, CloudWatch, DynamoDB, Bedrock, and Twilio may also incur charges. Estimate costs for the selected region, set AWS and Twilio billing alerts, and get approval **before** applying. Alerts are not spending caps. Do not expose voice publicly until the independent cost controls and recovery described above are in place.
 

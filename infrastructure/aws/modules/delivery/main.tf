@@ -20,7 +20,7 @@ resource "aws_cloudfront_origin_access_control" "dashboard" {
 resource "aws_cloudfront_vpc_origin" "api" {
   vpc_origin_endpoint_config {
     name                   = "${var.name}-api"
-    arn                    = aws_instance.api.arn
+    arn                    = var.api_instance_arn
     http_port              = 3000
     https_port             = 443
     origin_protocol_policy = "http-only"
@@ -44,7 +44,7 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   origin {
-    domain_name = aws_instance.api.private_dns
+    domain_name = var.api_instance_private_dns
     origin_id   = "api"
 
     vpc_origin_config {
@@ -105,4 +105,10 @@ data "aws_iam_policy_document" "dashboard" {
 resource "aws_s3_bucket_policy" "dashboard" {
   bucket = aws_s3_bucket.dashboard.id
   policy = data.aws_iam_policy_document.dashboard.json
+}
+
+resource "aws_ssm_parameter" "public_url" {
+  name  = "/${var.name}/public-url"
+  type  = "String"
+  value = "https://${aws_cloudfront_distribution.main.domain_name}"
 }

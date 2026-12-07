@@ -20,31 +20,31 @@ resource "aws_iam_instance_profile" "api" {
 
 resource "aws_iam_role_policy_attachment" "ssm" {
   role       = aws_iam_role.api.name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+  policy_arn = "arn:${var.aws_partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
 data "aws_iam_policy_document" "api" {
   statement {
     actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"]
-    resources = [for table in aws_dynamodb_table.report : table.arn]
+    resources = values(var.table_arns)
   }
 
   statement {
     actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     resources = [
-      "arn:${data.aws_partition.current.partition}:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.bedrock_model_id}",
-      "arn:${data.aws_partition.current.partition}:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
+      "arn:${var.aws_partition}:bedrock:${var.aws_region}:${var.aws_account_id}:inference-profile/${var.bedrock_model_id}",
+      "arn:${var.aws_partition}:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
     ]
   }
 
   statement {
     actions   = ["bedrock:GetInferenceProfile"]
-    resources = ["arn:${data.aws_partition.current.partition}:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.bedrock_model_id}"]
+    resources = ["arn:${var.aws_partition}:bedrock:${var.aws_region}:${var.aws_account_id}:inference-profile/${var.bedrock_model_id}"]
   }
 
   statement {
     actions   = ["ssm:GetParametersByPath", "ssm:GetParameter"]
-    resources = ["arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.name}/*"]
+    resources = ["arn:${var.aws_partition}:ssm:${var.aws_region}:${var.aws_account_id}:parameter/${var.name}/*"]
   }
 
   statement {
@@ -54,12 +54,12 @@ data "aws_iam_policy_document" "api" {
 
   statement {
     actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-    resources = [aws_ecr_repository.api.arn]
+    resources = [var.api_repository_arn]
   }
 
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.api.arn}:*"]
+    resources = ["${var.log_group_arn}:*"]
   }
 }
 

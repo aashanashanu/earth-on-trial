@@ -29,7 +29,7 @@ run "role_disabled_without_provider" {
   command = plan
 
   assert {
-    condition     = length(aws_iam_role.github_deploy) == 0
+    condition     = module.github_deploy.role_name == null && module.github_deploy.policy_name == null
     error_message = "The deployment role must be optional."
   }
 }
@@ -42,7 +42,7 @@ run "role_enabled_for_existing_provider" {
   }
 
   assert {
-    condition     = length(aws_iam_role.github_deploy) == 1 && length(aws_iam_role_policy.github_deploy) == 1
+    condition     = module.github_deploy.role_name == "earth-on-trial-github-deploy" && module.github_deploy.policy_name == "earth-on-trial-github-deploy"
     error_message = "Enabling the existing OIDC provider must create the role and policy."
   }
 }

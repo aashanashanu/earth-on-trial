@@ -45,29 +45,29 @@ data "aws_iam_policy_document" "github_deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.api.arn]
+    resources = [var.api_repository_arn]
   }
 
   statement {
     actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.dashboard.arn]
+    resources = [var.dashboard_bucket_arn]
   }
 
   statement {
     actions   = ["s3:PutObject", "s3:AbortMultipartUpload"]
-    resources = ["${aws_s3_bucket.dashboard.arn}/*"]
+    resources = ["${var.dashboard_bucket_arn}/*"]
   }
 
   statement {
     actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
-    resources = [aws_cloudfront_distribution.main.arn]
+    resources = [var.distribution_arn]
   }
 
   statement {
     actions = ["ssm:SendCommand"]
     resources = [
-      aws_instance.api.arn,
-      "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}::document/AWS-RunShellScript",
+      var.api_instance_arn,
+      "arn:${var.aws_partition}:ssm:${var.aws_region}::document/AWS-RunShellScript",
     ]
   }
 

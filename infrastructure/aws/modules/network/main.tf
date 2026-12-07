@@ -1,3 +1,20 @@
+data "aws_availability_zones" "available" {
+  state = "available"
+
+  filter {
+    name   = "zone-type"
+    values = ["availability-zone"]
+  }
+}
+
+locals {
+  supported_availability_zones = [
+    for index, zone_id in data.aws_availability_zones.available.zone_ids :
+    data.aws_availability_zones.available.names[index]
+    if !contains(["use1-az3", "usw1-az2", "apne1-az3", "cac1-az3"], zone_id)
+  ]
+}
+
 resource "aws_vpc" "main" {
   cidr_block           = "10.40.0.0/16"
   enable_dns_support   = true

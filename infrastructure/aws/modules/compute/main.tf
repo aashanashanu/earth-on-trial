@@ -16,9 +16,9 @@ data "aws_ami" "amazon_linux" {
 resource "aws_instance" "api" {
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = var.instance_type
-  subnet_id                   = aws_subnet.private.id
+  subnet_id                   = var.private_subnet_id
   associate_public_ip_address = false
-  vpc_security_group_ids      = [aws_security_group.api.id]
+  vpc_security_group_ids      = [var.security_group_id]
   iam_instance_profile        = aws_iam_instance_profile.api.name
   user_data_replace_on_change = true
 
@@ -38,29 +38,22 @@ resource "aws_instance" "api" {
   user_data = templatefile("${path.module}/user-data.sh.tftpl", {
     region          = var.aws_region
     name            = var.name
-    image           = "${aws_ecr_repository.api.repository_url}:latest"
-    registry        = split("/", aws_ecr_repository.api.repository_url)[0]
-    log_group       = aws_cloudwatch_log_group.api.name
+    image           = "${var.api_repository_url}:latest"
+    registry        = split("/", var.api_repository_url)[0]
+    log_group       = var.log_group_name
     model_id        = var.bedrock_model_id
-    state_table     = aws_dynamodb_table.report["state"].name
-    calls_table     = aws_dynamodb_table.report["calls"].name
-    evidence_table  = aws_dynamodb_table.report["evidence"].name
-    max_duration    = var.max_call_duration_seconds
+    state_table     = var.table_names["state"]
+    calls_table     = var.table_names["calls"]
+    evidence_table  = var.table_names["evidence"]
+    max_duration    = var.max_call_duration
     max_concurrency = var.max_concurrent_calls
   })
 
   depends_on = [
-    aws_route_table_association.private,
     aws_iam_role_policy.api,
   ]
 
   tags = {
     Name = "${var.name}-api"
   }
-}
-
-resource "aws_ssm_parameter" "public_url" {
-  name  = "/${var.name}/public-url"
-  type  = "String"
-  value = "https://${aws_cloudfront_distribution.main.domain_name}"
 }
