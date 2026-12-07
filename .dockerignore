@@ -1,0 +1,10 @@
+.git
+.terraform
+node_modules
+**/node_modules
+**/dist
+.env
+.env.*
+*.tfstate
+*.tfstate.*
+*.tfvars

@@ -1,0 +1,14 @@
+{
+  "name": "earth-on-trial",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/dashboard"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@earth-on-trial/api",
+    "dev:dashboard": "npm run dev --workspace=@earth-on-trial/dashboard",
+    "test": "npm run test --workspace=@earth-on-trial/api",
+    "typecheck": "npm run typecheck --workspace=@earth-on-trial/api && npm run typecheck --workspace=@earth-on-trial/dashboard"
+  }
+}

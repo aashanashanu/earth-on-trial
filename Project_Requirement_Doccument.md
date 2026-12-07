@@ -165,8 +165,8 @@ For the MVP, rotate between these three experiments or choose one using a determ
 | Voice              | Twilio Programmable Voice              | Phone number and call routing        |
 | Speech interaction | Twilio Conversation Relay              | Speech recognition, TTS, turn-taking |
 | Backend            | Node.js + TypeScript + Fastify         | API and WebSocket handling           |
-| Dialogue AI        | OpenAI text model                      | VEX-9 conversation                   |
-| Evidence evaluator | OpenAI structured-output-capable model | Analyze caller arguments             |
+| Dialogue AI        | Amazon Nova 2 Lite on Amazon Bedrock    | VEX-9 conversation                   |
+| Evidence evaluator | Amazon Nova 2 Lite on Amazon Bedrock    | Analyze caller arguments             |
 | Database           | AWS DynamoDB                           | Shared report and evidence           |
 | Frontend           | React + Vite                           | Humanity Report dashboard            |
 | Local development  | ngrok or equivalent                    | Expose local webhook and WebSocket   |
@@ -175,6 +175,8 @@ For the MVP, rotate between these three experiments or choose one using a determ
 **Why Node.js/TypeScript?** Conversation Relay has Node.js starter resources, making it a practical choice for the voice integration. Your Java/Spring experience is still useful for designing the services, state management, persistence, and business logic.
 
 Keep the core business logic independent of the voice framework so it can be reused or ported later.
+
+Nova 2 Lite is a text model in this flow; Twilio handles speech recognition and synthesis. Use Bedrock streaming for dialogue. The [Nova 2 Lite model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html) lists tool calling but not Bedrock's enforced structured outputs. Request structured evaluator output, validate it in application code, and do not assume schema compliance.
 
 # **6. System architecture**
 
@@ -312,7 +314,7 @@ Your purpose is to evaluate the quality of the defense.
 
 ## **7.2 Evidence evaluator output**
 
-The evaluator should return structured JSON.
+The evaluator should return structured JSON. Nova 2 Lite does not support Bedrock's enforced structured outputs according to its model card, so request the specified schema using prompting or tool calling and validate every result locally before applying it.
 
 Example:
 
@@ -609,12 +611,8 @@ TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 TWILIO_PHONE_NUMBER=
 
-OPENAI_API_KEY=
-OPENAI_MODEL=
-
 AWS_REGION=
-AWS_ACCESS_KEY_ID=
-AWS_SECRET_ACCESS_KEY=
+BEDROCK_MODEL_ID=
 
 DYNAMODB_HUMANITY_STATE_TABLE=
 DYNAMODB_CALLS_TABLE=
@@ -624,7 +622,7 @@ MAX_CALL_DURATION_SECONDS=240
 MAX_CONCURRENT_CALLS=3
 ```
 
-Never commit real credentials.
+Never commit real credentials. Use the AWS SDK's default credential chain with a local AWS profile or an IAM role rather than placing credentials in this file. Configure `BEDROCK_MODEL_ID` with an inference profile supported in the chosen region; for example, `us.amazon.nova-2-lite-v1:0` is a US geographic cross-region profile. Check [regional availability](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html) and routing before use.
 
 For deployed environments, prefer a managed secrets service and least-privilege IAM permissions.
 
@@ -636,7 +634,7 @@ For deployed environments, prefer a managed secrets service and least-privilege 
 - Configure the Conversation Relay WebSocket endpoint.
 - Validate Twilio signatures.
 - Configure DynamoDB.
-- Configure model-provider credentials.
+- Configure AWS credentials and permissions for Amazon Bedrock and the selected inference profile.
 - Set call-duration limits.
 - Set concurrency limits.
 - Configure logs and health checks.
@@ -697,7 +695,7 @@ earth-on-trial/
 
 Critical for the hackathon budget
 
-The $25 Twilio promotional credit should be treated as a limited integration and demo budget. It does not cover third-party hosting, AWS, OpenAI, Anthropic, or other external services.
+The $25 Twilio promotional credit should be treated as a limited integration and demo budget. It does not cover third-party hosting, Amazon Bedrock, or other AWS services.
 
 ## **12.1 Develop locally**
 
@@ -742,17 +740,17 @@ Recommended iteration process:
 
 End the call once the required behavior is verified.
 
-## **12.4 Use smaller, cheaper models while developing**
+## **12.4 Control model costs while developing**
 
 Configure the model name using an environment variable.
 
 Example:
 
 ```
-OPENAI_MODEL=<development-model>
+BEDROCK_MODEL_ID=<supported-nova-2-lite-inference-profile>
 ```
 
-Use a lower-cost model for development and prompt iteration. Switch to your chosen production/demo model only when rehearsing and recording.
+Use local fixtures and mocked responses for development and prompt iteration. Check current Bedrock pricing, region, inference profile, and account credits before any live model calls; obtain explicit approval before potentially billable usage.
 
 Additional cost optimizations:
 
@@ -791,7 +789,7 @@ After recording your demo:
 | ------------------ | ------------------------------------------ | ------------------------------------------------- |
 | Twilio Voice       | Call minutes and phone number rental       | Short calls; check country-specific rates         |
 | Conversation Relay | Verify current product pricing and billing | Check current Twilio pricing and Console          |
-| OpenAI             | Input/output tokens                        | Smaller model during development; concise prompts |
+| Amazon Bedrock     | Input/output tokens for Nova 2 Lite        | Mock local tests; concise prompts and output limits |
 | AWS DynamoDB       | Reads, writes, storage                     | Small records; avoid excessive polling            |
 | Hosting            | API and dashboard hosting                  | Local-first development; scale down               |
 | Tunnel service     | Plan limits or paid features               | Stop tunnel when not testing                      |
