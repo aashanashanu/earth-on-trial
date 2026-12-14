@@ -66,12 +66,12 @@ variable "github_oidc_provider_arn" {
 }
 
 variable "github_oidc_subject" {
-  description = "Exact OIDC subject for the repository's main branch."
+  description = "Exact OIDC subject for the repository's main environment."
   type        = string
-  default     = "repo:aashanashanu@40718923/earth-on-trial@1484006356:ref:refs/heads/main"
+  default     = "repo:aashanashanu@40718923/earth-on-trial@1484006356:environment:main"
 
   validation {
-    condition     = can(regex("^repo:[A-Za-z0-9_.@-]+/[A-Za-z0-9_.@-]+:ref:refs/heads/main$", var.github_oidc_subject))
-    error_message = "Use an exact GitHub repository subject for refs/heads/main without wildcards."
+    condition     = can(regex("^repo:[A-Za-z0-9_.@-]+/[A-Za-z0-9_.@-]+:environment:main$", var.github_oidc_subject))
+    error_message = "Use an exact GitHub repository subject for the main environment without wildcards."
   }
 }

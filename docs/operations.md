@@ -8,7 +8,7 @@ This is a runbook for the configured single-instance deployment, not evidence th
 2. Review the Terraform plan, region/model access, state storage and AWS IAM permissions. A NAT gateway incurs charges even while the app is idle.
 3. Provision the stack only after approval. Build and push the API image and upload the dashboard as described in the README. Create the required SSM SecureString values separately.
 4. Configure the Twilio number and TwiML App using the CloudFront HTTPS URL. Verify `PUBLIC_BASE_URL` matches that URL exactly. Do not expose voice publicly until independent cost controls and crash/restart recovery are in place.
-5. To enable automatic deployment, configure the GitHub OIDC provider and deployment role, then set the repository variables listed in the [GitHub deployment setup](../README.md#automatic-github-deployment). The workflow fails its configuration check until the variables exist; it does not apply Terraform.
+5. To enable automatic deployment, restrict the `main` GitHub environment to the `main` branch, configure the GitHub OIDC provider and deployment role, then set the environment or repository variables listed in the [GitHub deployment setup](../README.md#automatic-github-deployment). The workflow fails its configuration check until the variables exist; it does not apply Terraform.
 
 ## Deployment and verification
 
@@ -25,8 +25,8 @@ After an approved deployment:
 
 | Symptom | Checks |
 | --- | --- |
-| GitHub run fails configuration check | Set all repository variables from Terraform outputs and region; configure the optional GitHub OIDC role. Check the run's first failed step. |
-| OIDC assume-role failure | Check the provider ARN and audience, exact repository/main-branch subject format, and role ARN. See [infrastructure](infrastructure.md). |
+| GitHub run fails configuration check | Set all `main` environment or repository variables from Terraform outputs and region; configure the optional GitHub OIDC role. Check the run's first failed step. |
+| OIDC assume-role failure | Check the provider ARN and audience, exact repository/`main` environment subject format, applied trust policy, and role ARN. See [infrastructure](infrastructure.md). |
 | CloudFront 502 or API unavailable | Check that the EC2 instance is running, VPC origin is deployed, security group and NAT routes are intact, the ECR image exists, and the systemd service started. |
 | Service retries or fails startup | Via Session Manager, inspect `/var/log/cloud-init-output.log`, `journalctl -u earth-api`, and the API CloudWatch log group. Check the URL parameter, image, secrets, network, and instance IAM permissions. Avoid copying secrets into logs or tickets. |
 | `/health` works but report returns 503 | Check DynamoDB table names, IAM access, region, and table availability. Health does not validate the repository. |
