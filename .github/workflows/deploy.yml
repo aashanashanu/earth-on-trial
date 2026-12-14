@@ -17,6 +17,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: main
     timeout-minutes: 30
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}

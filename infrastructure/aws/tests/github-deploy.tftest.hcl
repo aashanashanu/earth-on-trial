@@ -45,6 +45,29 @@ run "role_enabled_for_existing_provider" {
     condition     = module.github_deploy.role_name == "earth-on-trial-github-deploy" && module.github_deploy.policy_name == "earth-on-trial-github-deploy"
     error_message = "Enabling the existing OIDC provider must create the role and policy."
   }
+
+  assert {
+    condition     = var.github_oidc_subject == "repo:aashanashanu@40718923/earth-on-trial@1484006356:environment:main"
+    error_message = "The deployment role must use the main environment subject."
+  }
+}
+
+run "legacy_environment_subject_accepted" {
+  command = plan
+
+  variables {
+    github_oidc_subject = "repo:aashanashanu/earth-on-trial:environment:main"
+  }
+}
+
+run "branch_subject_rejected" {
+  command = plan
+
+  variables {
+    github_oidc_subject = "repo:aashanashanu/earth-on-trial:ref:refs/heads/main"
+  }
+
+  expect_failures = [var.github_oidc_subject]
 }
 
 run "wildcard_subject_rejected" {
