@@ -9,6 +9,7 @@ The Fastify API listens on port 3000 by default. Routes are defined in [app.ts](
 | `GET /health` | Process liveness | `200` with `{"status":"ok"}`. This does **not** check DynamoDB, Bedrock, Twilio, or the WebSocket path. |
 | `GET /api/report` | Report plus up to 20 newest evidence items | `200` with `storageMode`, `report`, and `evidence`; `503` if repository access fails. |
 | `GET /api/report/evidence?limit=20` | Newest-first evidence | `limit` is an integer from 1 to 50, default 20; `400` for invalid limits and `503` for repository failure. |
+| `GET /api/calls/:callId` | Sanitized call summary | Accepts a Twilio call SID or 64-character SHA-256 call identifier. Returns only status, experiment, timing, and a sanitized summary; `400` for invalid identifiers, `404` for missing/expired calls, and `503` for repository failure. |
 | `POST /api/browser/call-token` | Issue a Twilio Voice SDK token | Requires `x-demo-access-key`; returns `{"token":"..."}` and `Cache-Control: no-store`. Missing configuration yields `503`, wrong key `403`, and rate limiting `429` with `Retry-After`. |
 | `POST /voice/inbound` | Twilio phone-call webhook | Validates signature and form body, then returns Conversation Relay or hangup TwiML. |
 | `POST /voice/browser` | TwiML App browser-call webhook | Validates signature, issued identity, and admission; returns Conversation Relay or hangup TwiML. |

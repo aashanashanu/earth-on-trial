@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import twilio from 'twilio';
 import { buildApp } from '../src/app.js';
@@ -33,6 +34,32 @@ function signedRequest(path: string, params: Record<string, string>) {
     payload: new URLSearchParams(params).toString(),
   };
 }
+
+test('relay upgrades signed WebSocket requests and rejects unsigned connections', async (t) => {
+  const app = buildApp({ callControl });
+  t.after(() => app.close());
+  await app.ready();
+
+  const unsigned = await app.injectWS('/voice/relay');
+  const [code] = await once(unsigned, 'close');
+  assert.equal(code, 1008);
+
+  const signature = twilio.getExpectedTwilioSignature(authToken, 'wss://example.test/voice/relay', {});
+  const socket = await app.injectWS('/voice/relay', {
+    headers: { 'x-twilio-signature': signature },
+  });
+  t.after(() => socket.terminate());
+  const message = once(socket, 'message');
+  socket.send(JSON.stringify({ type: 'setup' }));
+  const [data] = await message;
+  assert.equal(JSON.parse(data.toString()).type, 'text');
+  const closed = once(socket, 'close');
+  socket.close();
+  await closed;
+
+  const http = await app.inject({ method: 'GET', url: '/voice/relay' });
+  assert.equal(http.statusCode, 404);
+});
 
 test('Twilio webhooks verify all form parameters, including repeated values', async (t) => {
   const app = buildApp({ callControl });

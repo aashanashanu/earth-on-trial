@@ -63,6 +63,16 @@ export interface EvidenceView {
   createdAt: string;
 }
 
+export interface CallSummaryView {
+  status: CallRecord['status'];
+  experimentId: ExperimentId;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number | null;
+  summary: string | null;
+  latestEvidenceAt: string | null;
+}
+
 export interface ReportSnapshot extends BeliefState {
   totalCalls: number;
   totalEvidence: number;
@@ -98,6 +108,7 @@ export interface ReportRepository {
   recordCallStart(call: CallStart): Promise<void>;
   recordCallEnd(callId: string, endedAt: string, status: 'COMPLETED' | 'FAILED'): Promise<void>;
   hasEvidence(id: string): Promise<boolean>;
+  getCallSummary(callId: string): Promise<CallSummaryView>;
   getReport(): Promise<ReportSnapshot>;
   getDashboardData(limit: number): Promise<DashboardData>;
   listEvidence(limit: number): Promise<EvidenceView[]>;
@@ -272,6 +283,20 @@ export class InMemoryReportRepository implements ReportRepository {
   async hasEvidence(id: string): Promise<boolean> {
     const record = this.evidence.get(id);
     return record !== undefined && active(record, this.clock());
+  }
+
+  async getCallSummary(callId: string): Promise<CallSummaryView> {
+    const call = this.calls.get(callId);
+    if (!call || !active(call, this.clock())) throw new Error('Call summary is missing or expired');
+    return {
+      status: call.status,
+      experimentId: call.experimentId,
+      startedAt: call.startedAt,
+      endedAt: call.endedAt,
+      durationSeconds: call.durationSeconds,
+      summary: call.summary ? sanitizeEvidenceText(call.summary) : null,
+      latestEvidenceAt: call.latestEvidenceAt,
+    };
   }
 
   async getReport(): Promise<ReportSnapshot> {
@@ -465,6 +490,26 @@ export class DynamoReportRepository implements ReportRepository {
     }));
     const item = response.Item as Record<string, unknown> | undefined;
     return typeof item?.expiresAt === 'number' && item.expiresAt > this.clock() / 1_000;
+  }
+
+  async getCallSummary(callId: string): Promise<CallSummaryView> {
+    const now = this.clock();
+    const response = await this.client.send(new GetCommand({
+      TableName: this.tables.calls,
+      Key: { pk: `CALL#${callId}` },
+      ConsistentRead: true,
+    }));
+    const call = response.Item as CallRecord | undefined;
+    if (!call || !active(call, now)) throw new Error('Call summary is missing or expired');
+    return {
+      status: call.status,
+      experimentId: call.experimentId,
+      startedAt: call.startedAt,
+      endedAt: call.endedAt,
+      durationSeconds: call.durationSeconds,
+      summary: call.summary ? sanitizeEvidenceText(call.summary) : null,
+      latestEvidenceAt: call.latestEvidenceAt,
+    };
   }
 
   async getReport(): Promise<ReportSnapshot> {

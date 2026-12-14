@@ -11,6 +11,7 @@ Both dialogue and evidence evaluation use Amazon Nova 2 Lite on Amazon Bedrock. 
 - [Architecture and data flow](docs/architecture.md)
 - [AWS infrastructure](docs/infrastructure.md)
 - [API and integration reference](docs/api.md)
+- [Twilio phone and browser setup](docs/twilio-setup.md)
 - [Development and testing](docs/development.md)
 - [Operations and deployment](docs/operations.md)
 - [Security, privacy, and cost controls](docs/security-privacy.md)
@@ -51,6 +52,8 @@ npm run typecheck
 ## Phase 2: Conversation Relay voice spike
 
 Conversation Relay is the permanent Twilio voice selection. It supports a direct Node.js/TypeScript integration, inbound phone calls and browser calls, and interruption and turn-state events over a WebSocket. Twilio Agent Connect was considered from documentation but was not prototyped.
+
+For the full Twilio Console, AWS secret, and testing setup, see [Twilio setup](docs/twilio-setup.md).
 
 The implementation is credential-free until a live call is configured. Set the following variables in `.env` for live testing:
 
@@ -202,6 +205,16 @@ The MVP is accepted when a judge can complete a short phone or browser voice exc
 ### Spending, privacy, and retention
 
 Local setup and tests must not make paid service calls or provision cloud resources. Obtain explicit approval before any potentially billable Twilio, model, hosting, or AWS use. Never commit credentials. The application must not retain raw audio, full transcripts, caller phone numbers, or credentials; persisted report, call-summary, and evidence data must expire after 30 days.
+
+### Public privacy and deletion
+
+The voice experience is a fictional trial. It must not be used to collect private information. The API intentionally stores hashed call IDs, short evidence summaries, report scores, and timestamps only. Raw audio, full transcripts, caller phone numbers, and credentials are not persisted. Data expires after 30 days; DynamoDB TTL is asynchronous, and application reads also exclude expired records.
+
+Publish the repository/project contact address before public deployment. For a deletion request, provide only an identifier or timing needed for an operator to locate the hashed call record; do not send transcripts or secrets. The operator deletes matching call and evidence records or tears down the data tables for a complete deployment purge. Twilio, Bedrock, AWS, backup, and infrastructure logs may have separate retention periods and require provider-side deletion.
+
+### Submission package
+
+Use [docs/submission.md](docs/submission.md) for the Devpost submission checklist and demo rehearsal. It covers repository visibility, judge access, the sub-three-minute video, a live evidence/dashboard update, current official rules, and known limitations.
 
 ## Phased implementation
 

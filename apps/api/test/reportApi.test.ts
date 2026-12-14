@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { buildApp } from '../src/app.js';
 import { InMemoryReportRepository } from '../src/reportRepository.js';
 import type { EvidenceEvaluation } from '../src/evidence.js';
+import { hashCallId } from '../src/reportRepository.js';
 
 const evaluation: EvidenceEvaluation = {
   experimentId: 'E001',
@@ -32,10 +33,11 @@ test('report API returns baseline, anonymized evidence, and validates timeline l
   assert.equal(invalidLimit.statusCode, 400);
 
   const startedAt = new Date().toISOString();
-  await repository.recordCallStart({ callId: 'private-call-sid', experimentId: 'E001', startedAt });
+  const storedCallId = hashCallId('private-call-sid');
+  await repository.recordCallStart({ callId: storedCallId, experimentId: 'E001', startedAt });
   await repository.commitEvidence({
     id: 'evidence-id',
-    callId: 'private-call-sid',
+    callId: storedCallId,
     turnIndex: 1,
     experimentId: 'E001',
     evaluation,
@@ -49,4 +51,22 @@ test('report API returns baseline, anonymized evidence, and validates timeline l
   assert.equal(updated.json().report.humanityConfidence, 44);
   assert.equal(timeline.json().evidence.length, 1);
   assert.doesNotMatch(timeline.body, /private-call-sid/);
+
+  const callSummary = await app.inject({
+    method: 'GET',
+    url: `/api/calls/${hashCallId('private-call-sid')}`,
+  });
+  assert.equal(callSummary.statusCode, 200);
+  assert.deepEqual(Object.keys(callSummary.json()).sort(), [
+    'durationSeconds',
+    'endedAt',
+    'experimentId',
+    'latestEvidenceAt',
+    'startedAt',
+    'status',
+    'summary',
+  ]);
+  assert.doesNotMatch(callSummary.body, /private-call-sid/);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/calls/not-a-call-id' })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/calls/' + 'f'.repeat(64) })).statusCode, 404);
 });

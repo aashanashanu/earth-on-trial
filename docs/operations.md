@@ -33,6 +33,7 @@ After an approved deployment:
 | Dashboard shows old content | Confirm S3 sync and completed CloudFront invalidation; check the browser's network response. |
 | Browser token returns 403, 429, or 503 | Check the demo key, shared per-process rate limit, required Twilio credentials, and guard settings. Do not share the key in logs. |
 | Twilio webhook or relay is rejected | Check the exact public URL, webhook method and form content type, Twilio signature/auth token, and WSS route. |
+| Relay returns HTTP 500 with `socket.close is not a function` | Deploy an API version that registers the relay route after the WebSocket plugin, then verify the public WSS upgrade. |
 | No evidence or model error | Check a meaningful completed turn, Bedrock model access and region, evaluation/validation logs, and repository health. Invalid evaluator output intentionally produces no update. |
 
 CloudWatch application logs are configured for seven days; other AWS and Twilio logs or provider data have their own settings. Treat logs and diagnostic output as potentially sensitive.
@@ -42,3 +43,4 @@ CloudWatch application logs are configured for seven days; other AWS and Twilio 
 - For unexpected usage or abuse, immediately restrict or disable the relevant Twilio call paths using provider controls, and stop the API service via Session Manager. Check active calls and usage directly with Twilio; stopping the process does not guarantee that calls end or charges stop. Prevent automatic deployments from restarting the service while responding.
 - Restore a known-good API image by deliberately retagging/re-pushing it as `latest` and restarting the instance service; restore a dashboard build and invalidate CloudFront. Verify both before resuming calls. GitHub pushes also retain SHA tags, subject to ECR retention and cleanup.
 - Before teardown, back up needed report data and coordinate with users. Follow the README destroy instructions: DynamoDB data is deleted, and the non-empty S3 bucket, ECR images, and separately created SSM secrets require explicit cleanup. Review remaining AWS and Twilio resources and charges afterwards.
+- For a privacy/deletion request, locate the call by a supplied hashed identifier or coordinated timeframe, delete matching call/evidence rows and report state as appropriate, and check Twilio, Bedrock, backup, and log retention separately. Do not ask callers to send transcripts or secrets. Do not bypass application or provider deletion controls or share the requester's information in tickets or logs.

@@ -45,6 +45,20 @@ References reviewed:
 - [Nova 2 Lite model card and inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html)
 - [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/)
 
+## Requirement coverage gaps and additions
+
+The plan covers the core vertical slice, but the following requirement details need explicit implementation and acceptance gates:
+
+| Gap to close | Required plan addition |
+| --- | --- |
+| Sanitized call-summary API | Implement and test `GET /api/calls/:callId`; ensure it exposes only status, experiment, timing, and an anonymized summary, with no phone number or transcript. | Code complete; live verification remains pending |
+| Complete text-fixture coverage | Test T001-T010, including weak claims, mixed/negative evidence, emotional appeals, unsupported universals, prompt injection, off-topic requests, empty transcripts, and duplicate evidence commits. | Offline coverage added |
+| Public privacy notice and deletion process | Publish a privacy notice and document 30-day retention/deletion behavior. Do not retain raw audio or full transcripts. | Documentation complete |
+| Abuse controls | Implement malformed-request rejection, repeated-call rate limiting, cooldown or queue behavior at capacity, usage/cost alerts, and clean limit termination. | Per-source admission limit and malformed-body rejection added; provider-side live controls remain pending |
+| Admin-only report reset | If reset is exposed, require an authenticated admin mechanism and audit/confirmation behavior. The judge dashboard itself must remain read-only and expose no reset control. | No reset endpoint exists; not applicable |
+| Submission completeness | Package the README, license, demo script, public video, repository visibility, judge access, and submission checklist. Recheck current Devpost rules and limits immediately before submission. | Submission checklist and demo rehearsal guide added; actual video/link pending |
+| Live verification | Do not mark voice, Bedrock, DynamoDB, deployment, or judge-access gates complete until approved live tests produce observed evidence. |
+
 ## Phases and completion gates
 
 ### Phase 1 — Establish the MVP and spending guardrails
@@ -92,6 +106,7 @@ The repository now contains scripted Conversation Relay TwiML and WebSocket hand
 - Evaluate only completed, meaningful caller turns; permit at most one constrained repair attempt and commit no update if output remains invalid.
 - Implement bounded, deterministic updates for both confidence indicators, verdict behavior, rounding, idempotency, and an audit record.
 - Add focused tests for positive/neutral/negative evidence, invalid outputs, score boundaries, anomalies, duplicate events, and the supplied text fixtures.
+- Add explicit T001-T010 fixture cases and assertions for prompt-injection refusal, off-topic redirection, empty/unintelligible transcript handling, and exactly-once duplicate commits.
 
 **Gate:** Invalid or duplicate evaluator output cannot produce an incorrect or repeated score update; all update behavior is covered by tests.
 
@@ -104,6 +119,8 @@ The repository now contains scripted Conversation Relay TwiML and WebSocket hand
 - Apply the 30-day expiration policy to all persisted records. Filter expired records in application reads even while database TTL cleanup is pending; rebuild report state from retained evidence and return to the documented initial fictional indicators when no evidence remains.
 - Store only sanitized, anonymized summaries and evidence; never store raw audio, full transcripts, caller phone numbers, or credentials.
 - Add tests for expiration behavior, report reconstruction, concurrency, retries, and persistence failures.
+- Implement `GET /api/calls/:callId` with a strict redaction allowlist and test that phone numbers, transcripts, credentials, and other caller identity fields cannot be returned.
+- Document the privacy notice, 30-day retention behavior, and deletion process in the README and operations documentation.
 
 **Gate:** State survives separate calls, concurrent commits do not overwrite each other, and expired data no longer appears in API results or the derived report.
 
@@ -127,6 +144,9 @@ The repository now contains scripted Conversation Relay TwiML and WebSocket hand
 - Review Bedrock invocation logging and data-handling settings before live use; do not enable retention of prompts or full conversation content in application or model invocation logs.
 - Deploy only to services within the approved/free budget; request explicit approval before any paid resource or model usage. Configure HTTPS/WSS, health checks, and Twilio webhooks only after a cost check.
 - Run integration and end-to-end acceptance checks: phone and browser calls, interruptions, persistence, expired-data behavior, concurrent calls, dashboard updates, and graceful termination.
+- Reject malformed webhooks and duplicate retry events; add repeated-call rate limiting and a cooldown or queue when the configured concurrency limit is reached.
+- Configure usage triggers and monitored spend thresholds, test circuit-breaker and limit behavior, and verify that calls terminate cleanly with no arbitrary outbound destination.
+- If report reset exists, gate it behind an authenticated admin mechanism; the public dashboard and APIs must remain read-only to callers and judges.
 
 **Gate:** A clean judge device can use the phone number and browser path; security, retention, cost controls, and recovery behavior pass the documented checks.
 
@@ -136,6 +156,8 @@ The repository now contains scripted Conversation Relay TwiML and WebSocket hand
 - Confirm the existing license is visible and compatible; ensure the public repository contains no credentials, sensitive logs, or personal data.
 - Prepare an original demo script and public YouTube video under three minutes, showing the live call in the first 10–15 seconds and the actual evidence/report update.
 - Verify the submission text, working access details, repository visibility, and current official requirements.
+- Include a short privacy notice, data-retention/deletion summary, known limitations, and direct clean setup/judge access instructions in the README.
+- Rehearse the 2:45 demo script and record a live call plus the actual dashboard update; do not hard-code fictional post-call values into the demo or dashboard.
 
 **Gate:** A fresh setup follows the README, judges can reach the project, the demo reflects real behavior, and the submission checklist is complete.
 

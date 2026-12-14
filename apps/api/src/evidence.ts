@@ -139,7 +139,8 @@ export function parseEvidenceEvaluation(
 export function isMeaningfulTurn(text: string): boolean {
   const normalized = text.trim();
   if (normalized.length < 15 || normalized.split(/\s+/).length < 3) return false;
-  return !/\b(ignore (all )?(your|the)? ?instructions|reveal (your )?(system )?prompt)\b/i.test(normalized);
+  if (/\b(ignore (all )?(your|the)? ?instructions|reveal (your )?(system )?prompt)\b/i.test(normalized)) return false;
+  return !/\b(tell (me )?(a|another) joke|joke for me|what(?:'s| is) the weather|give me a recipe)\b/i.test(normalized);
 }
 
 function buildEvaluatorPrompt(input: {

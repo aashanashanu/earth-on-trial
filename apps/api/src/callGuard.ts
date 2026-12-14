@@ -10,6 +10,7 @@ export interface CallControl {
 interface ActiveCall {
   channel: 'phone' | 'browser';
   identity?: string;
+  source?: string;
   deadline: number;
   deadlineTimer: NodeJS.Timeout;
   pollTimer: NodeJS.Timeout;
@@ -40,6 +41,9 @@ export class CallGuard {
   private readonly active = new Map<string, ActiveCall>();
   private readonly grants = new Map<string, BrowserGrant>();
   private readonly finished = new Map<string, number>();
+  private readonly sourceAdmissions = new Map<string, number[]>();
+  private readonly sourceWindowMs = 60_000;
+  private readonly maxSourceAdmissions = 3;
 
   constructor(
     private readonly maxDurationSeconds: number,
@@ -58,7 +62,7 @@ export class CallGuard {
     this.grants.set(identity, { expiresAt });
   }
 
-  admit(callSid: string, channel: 'phone' | 'browser', identity?: string): boolean {
+  admit(callSid: string, channel: 'phone' | 'browser', identity?: string, source?: string): boolean {
     this.prune();
     const existing = this.active.get(callSid);
     if (existing) {
@@ -68,6 +72,13 @@ export class CallGuard {
 
     const grant = identity ? this.grants.get(identity) : undefined;
     if (channel === 'browser' && (!grant || grant.callSid || grant.expiresAt <= Date.now())) return false;
+    if (source) {
+      const now = Date.now();
+      const recent = (this.sourceAdmissions.get(source) ?? []).filter((time) => time > now - this.sourceWindowMs);
+      if (recent.length >= this.maxSourceAdmissions) return false;
+      recent.push(now);
+      this.sourceAdmissions.set(source, recent);
+    }
     if (grant) grant.callSid = callSid;
 
     const deadline = Date.now() + this.maxDurationSeconds * 1000;
@@ -75,7 +86,7 @@ export class CallGuard {
     const pollTimer = setInterval(() => { void this.reconcile(callSid); }, pollIntervalMs);
     deadlineTimer.unref();
     pollTimer.unref();
-    this.active.set(callSid, { channel, identity, deadline, deadlineTimer, pollTimer, ending: false });
+    this.active.set(callSid, { channel, identity, source, deadline, deadlineTimer, pollTimer, ending: false });
     return true;
   }
 
@@ -143,6 +154,11 @@ export class CallGuard {
     }
     for (const [callSid, expiresAt] of this.finished) {
       if (expiresAt <= now) this.finished.delete(callSid);
+    }
+    for (const [source, admissions] of this.sourceAdmissions) {
+      const recent = admissions.filter((time) => time > now - this.sourceWindowMs);
+      if (recent.length === 0) this.sourceAdmissions.delete(source);
+      else this.sourceAdmissions.set(source, recent);
     }
   }
 }

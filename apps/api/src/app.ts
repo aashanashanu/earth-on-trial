@@ -67,6 +67,23 @@ export function buildApp(options: {
     return typeof value === 'string' ? value : undefined;
   }
 
+  function validWebhookBody(body: unknown): boolean {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+    const entries = Object.entries(body as Record<string, unknown>);
+    if (entries.length > 1_100) return false;
+    return entries.every(([key, value]) =>
+      key.length <= 200
+      && (
+        (typeof value === 'string' && value.length <= 2_000)
+        || (
+          Array.isArray(value)
+          && value.length <= 20
+          && value.every((item) => typeof item === 'string' && item.length <= 2_000)
+        )
+      )
+    );
+  }
+
   app.get('/health', async () => ({ status: 'ok' }));
 
   app.get('/api/report', async (request, reply) => {
@@ -102,20 +119,49 @@ export function buildApp(options: {
     }
   });
 
+  app.get('/api/calls/:callId', async (request, reply) => {
+    const callIdParam = (request.params as { callId?: unknown }).callId;
+    if (typeof callIdParam !== 'string') {
+      return reply.code(400).send({ error: 'A call identifier is required' });
+    }
+    const callId = /^[0-9a-f]{64}$/i.test(callIdParam)
+      ? callIdParam.toLowerCase()
+      : /^CA[0-9a-f]{32}$/i.test(callIdParam)
+        ? hashCallId(callIdParam)
+        : null;
+    if (!callId) return reply.code(400).send({ error: 'Invalid call identifier' });
+    try {
+      return await reportRepository.getCallSummary(callId);
+    } catch (error) {
+      const missing = error instanceof Error && /missing|expired/i.test(error.message);
+      if (missing) return reply.code(404).send({ error: 'Call summary is missing or expired' });
+      request.log.error({
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      }, 'Call summary is unavailable');
+      return reply.code(503).send({ error: 'Call summary is unavailable' });
+    }
+  });
+
   app.post('/voice/inbound', async (request, reply) => {
     const result = validateTwilioRequest(request);
     if (!result.valid) {
       return reply.code(result.statusCode).send({ error: 'Invalid Twilio request' });
     }
+    if (!validWebhookBody(request.body)) {
+      return reply.code(400).send({ error: 'Malformed Twilio form body' });
+    }
 
     const callSid = formValue(request.body, 'CallSid');
     const from = formValue(request.body, 'From');
     const to = formValue(request.body, 'To');
+    if (!callSid || !/^CA[0-9a-f]{32}$/i.test(callSid) || !from || !to) {
+      return reply.code(400).send({ error: 'Malformed Twilio voice callback' });
+    }
     const phoneNumber = process.env.TWILIO_PHONE_NUMBER;
     const callGuard = getCallGuard();
     const admitted = callSid && /^CA[0-9a-f]{32}$/i.test(callSid)
       && from && !from.startsWith('client:') && phoneNumber && to === phoneNumber
-      && callGuard?.admit(callSid, 'phone');
+      && callGuard?.admit(callSid, 'phone', undefined, from);
     return reply.type('application/xml').send(
       admitted ? buildRelayTwiML('/voice/relay', 'PSTN') : buildHangupTwiML(),
     );
@@ -126,13 +172,19 @@ export function buildApp(options: {
     if (!result.valid) {
       return reply.code(result.statusCode).send({ error: 'Invalid Twilio request' });
     }
+    if (!validWebhookBody(request.body)) {
+      return reply.code(400).send({ error: 'Malformed Twilio form body' });
+    }
 
     const callSid = formValue(request.body, 'CallSid');
     const from = formValue(request.body, 'From');
+    if (!callSid || !/^CA[0-9a-f]{32}$/i.test(callSid) || !from) {
+      return reply.code(400).send({ error: 'Malformed Twilio voice callback' });
+    }
     const identity = from?.startsWith('client:') ? from.slice('client:'.length) : undefined;
     const callGuard = getCallGuard();
     const admitted = callSid && /^CA[0-9a-f]{32}$/i.test(callSid) && identity
-      && callGuard?.admit(callSid, 'browser', identity);
+      && callGuard?.admit(callSid, 'browser', identity, identity);
     return reply.type('application/xml').send(
       admitted ? buildRelayTwiML('/voice/relay', 'CLIENT') : buildHangupTwiML(),
     );
@@ -143,8 +195,16 @@ export function buildApp(options: {
     if (!result.valid) {
       return reply.code(result.statusCode).send({ error: 'Invalid Twilio request' });
     }
+    if (!validWebhookBody(request.body)) {
+      return reply.code(400).send({ error: 'Malformed Twilio form body' });
+    }
     const callSid = formValue(request.body, 'CallSid');
     const callStatus = formValue(request.body, 'CallStatus');
+    if (!callSid || !/^CA[0-9a-f]{32}$/i.test(callSid)
+      || (callStatus && !['queued', 'ringing', 'in-progress', 'completed', 'busy', 'failed', 'no-answer', 'canceled']
+        .includes(callStatus))) {
+      return reply.code(400).send({ error: 'Malformed Twilio status callback' });
+    }
     if (callSid && guard) {
       if (callStatus === 'completed' || callStatus === 'failed' || callStatus === 'canceled'
         || callStatus === 'busy' || callStatus === 'no-answer') {
@@ -215,61 +275,63 @@ export function buildApp(options: {
     });
   });
 
-  app.get('/voice/relay', { websocket: true }, (socket, request) => {
-    const signature = request.headers['x-twilio-signature'];
-    const authToken = process.env.TWILIO_AUTH_TOKEN;
-    const publicBaseUrl = process.env.PUBLIC_BASE_URL;
+  app.register(async (scope) => {
+    scope.get('/voice/relay', { websocket: true }, (socket, request) => {
+      const signature = request.headers['x-twilio-signature'];
+      const authToken = process.env.TWILIO_AUTH_TOKEN;
+      const publicBaseUrl = process.env.PUBLIC_BASE_URL;
 
-    if (
-      typeof signature !== 'string'
-      || !authToken
-      || !publicBaseUrl
-    ) {
-      socket.close(1008, 'Unauthorized');
-      return;
-    }
+      if (
+        typeof signature !== 'string'
+        || !authToken
+        || !publicBaseUrl
+      ) {
+        socket.close(1008, 'Unauthorized');
+        return;
+      }
 
-    const socketUrl = `${publicBaseUrl.replace(/^http/, 'ws')}/voice/relay`;
-    if (!twilio.validateRequest(authToken, signature, socketUrl, {})) {
-      socket.close(1008, 'Unauthorized');
-      return;
-    }
+      const socketUrl = `${publicBaseUrl.replace(/^http/, 'ws')}/voice/relay`;
+      if (!twilio.validateRequest(authToken, signature, socketUrl, {})) {
+        socket.close(1008, 'Unauthorized');
+        return;
+      }
 
-    const relaySession = createRelaySession({
-      socket: socket as unknown as RelaySocket,
-      model: dialogueModel,
-      onCallStart: async (event) => {
-        await reportRepository.recordCallStart({
-          callId: hashCallId(event.callSid),
-          experimentId: event.experimentId,
-          startedAt: event.startedAt,
-        });
-      },
-      onCompletedTurn: async (event) => {
-        const result = await evidenceProcessor.process(event);
-        if (result && !result.duplicate) {
-          app.log.info({
-            totalEvidence: result.report.totalEvidence,
-            reportVersion: result.report.reportVersion,
-          }, 'Evidence committed to Humanity Report');
-        }
-      },
-      onProcessingError: (error) => app.log.error({
-        errorType: error instanceof Error ? error.name : 'UnknownError',
-      }, 'Evidence processing or persistence failed'),
-      onError: (error) => app.log.error({
-        errorType: error instanceof Error ? error.name : 'UnknownError',
-      }, 'VEX-9 dialogue generation failed'),
-    });
-    socket.on('close', () => relaySession.close());
-    socket.on('message', (data: { toString(): string }) => {
-      void relaySession.handle(data.toString()).catch((error: unknown) => {
-        app.log.error({
+      const relaySession = createRelaySession({
+        socket: socket as unknown as RelaySocket,
+        model: dialogueModel,
+        onCallStart: async (event) => {
+          await reportRepository.recordCallStart({
+            callId: hashCallId(event.callSid),
+            experimentId: event.experimentId,
+            startedAt: event.startedAt,
+          });
+        },
+        onCompletedTurn: async (event) => {
+          const result = await evidenceProcessor.process(event);
+          if (result && !result.duplicate) {
+            app.log.info({
+              totalEvidence: result.report.totalEvidence,
+              reportVersion: result.report.reportVersion,
+            }, 'Evidence committed to Humanity Report');
+          }
+        },
+        onProcessingError: (error) => app.log.error({
           errorType: error instanceof Error ? error.name : 'UnknownError',
-        }, 'Conversation Relay message handling failed');
-        relayText(socket as unknown as RelaySocket, {
-          token: 'The trial channel encountered an interruption. Please repeat your answer.',
-          last: true,
+        }, 'Evidence processing or persistence failed'),
+        onError: (error) => app.log.error({
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        }, 'VEX-9 dialogue generation failed'),
+      });
+      socket.on('close', () => relaySession.close());
+      socket.on('message', (data: { toString(): string }) => {
+        void relaySession.handle(data.toString()).catch((error: unknown) => {
+          app.log.error({
+            errorType: error instanceof Error ? error.name : 'UnknownError',
+          }, 'Conversation Relay message handling failed');
+          relayText(socket as unknown as RelaySocket, {
+            token: 'The trial channel encountered an interruption. Please repeat your answer.',
+            last: true,
+          });
         });
       });
     });
