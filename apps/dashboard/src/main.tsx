@@ -104,6 +104,25 @@ function verdictLabel(verdict: Verdict): string {
 function BrowserCall() {
   const [status, setStatus] = React.useState<'idle' | 'connecting' | 'active' | 'ended' | 'error'>('idle');
   const [message, setMessage] = React.useState('Live browser calls need Twilio configuration.');
+  const [volume, setVolume] = React.useState(80);
+  const callRef = React.useRef<{ disconnect: () => void } | null>(null);
+  const deviceRef = React.useRef<{ destroy: () => void } | null>(null);
+  const remoteAudioRef = React.useRef<HTMLAudioElement | null>(null);
+  const volumeRef = React.useRef(volume / 100);
+
+  function disposeVoice(): void {
+    callRef.current = null;
+    remoteAudioRef.current = null;
+    const device = deviceRef.current;
+    deviceRef.current = null;
+    device?.destroy();
+  }
+
+  function changeVolume(value: number): void {
+    setVolume(value);
+    volumeRef.current = value / 100;
+    if (remoteAudioRef.current) remoteAudioRef.current.volume = volumeRef.current;
+  }
 
   async function startCall() {
     setStatus('connecting');
@@ -135,6 +154,7 @@ function BrowserCall() {
       if (!tokenResponse.ok) throw new Error('Browser calling is not configured.');
       await connectWithToken(await readCallToken(tokenResponse));
     } catch (error) {
+      disposeVoice();
       setStatus('error');
       setMessage(error instanceof Error ? error.message : 'Unable to start the call.');
     }
@@ -143,24 +163,30 @@ function BrowserCall() {
   async function connectWithToken(payload: { token: string }) {
     const { Device } = await import('@twilio/voice-sdk');
     const device = new Device(payload.token, { logLevel: 'error' });
+    deviceRef.current = device;
     device.on('error', () => {
+      disposeVoice();
       setStatus('error');
       setMessage('The voice connection failed. Please try again.');
-      device.destroy();
     });
     device.on('incoming', () => {
+      disposeVoice();
       setStatus('error');
       setMessage('Incoming calls are not enabled on this demo.');
-      device.destroy();
     });
 
     const call = await device.connect({ params: { callType: 'browser' } });
+    callRef.current = call;
+    call.on('audio', (remoteAudio) => {
+      remoteAudioRef.current = remoteAudio;
+      remoteAudio.volume = volumeRef.current;
+    });
     setStatus('active');
     setMessage('Connected to VEX-9.');
     call.on('disconnect', () => {
+      disposeVoice();
       setStatus('ended');
       setMessage('The trial channel has ended.');
-      device.destroy();
     });
   }
 
@@ -176,6 +202,31 @@ function BrowserCall() {
         {status === 'active' ? 'Trial in progress' : status === 'connecting' ? 'Connecting...' : 'Call VEX-9 — defend humanity'}
         <span aria-hidden="true">→</span>
       </button>
+      {status === 'active' && (
+        <div className="call-controls">
+          <label className="volume-control">
+            <span className="volume-heading">
+              <span>Call volume</span>
+              <span>{volume}%</span>
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={volume}
+              aria-label="Call volume"
+              onChange={(event) => changeVolume(Number(event.currentTarget.value))}
+            />
+          </label>
+          <button
+            className="hangup-button"
+            type="button"
+            onClick={() => callRef.current?.disconnect()}
+          >
+            End call
+          </button>
+        </div>
+      )}
       <p className="call-status">{message}</p>
     </section>
   );

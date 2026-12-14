@@ -90,8 +90,11 @@ test('Twilio webhooks verify all form parameters, including repeated values', as
     };
     const response = await app.inject({ method: 'POST', url: path, headers, payload });
     assert.equal(response.statusCode, status);
-    if (path.startsWith('/voice/inbound')) assert.match(response.body, /<ConversationRelay/);
-    else assert.match(response.body, /<Hangup/);
+    if (path.startsWith('/voice/inbound')) {
+      assert.match(response.body, /<ConversationRelay/);
+      assert.match(response.body, /Interstellar Tribunal/);
+      assert.match(response.body, /fictional trial/);
+    } else assert.match(response.body, /<Hangup/);
 
     const tampered = await app.inject({
       method: 'POST',

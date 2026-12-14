@@ -58,7 +58,7 @@ export function createBedrockDialogueModel(): DialogueModel {
             messages: toBedrockMessages(input.messages),
             inferenceConfig: {
               maxTokens: maxOutputTokens,
-              temperature: 0.3,
+              temperature: 0.6,
             },
           }), { abortSignal: input.signal });
 

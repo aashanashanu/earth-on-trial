@@ -102,8 +102,8 @@ test('silence and model errors produce explicit safe voice responses', async () 
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'A claim.' }));
 
   const messages = parseSent(sent);
-  assert.match(messages[0].token, /Silence provides no evidence/);
-  assert.match(messages[1].token, /cannot complete its analysis/i);
+  assert.match(messages[0].token, /silence leaves my inquiry unanswered/i);
+  assert.match(messages[1].token, /cannot answer just now/i);
   assert.equal(errors.length, 1);
   assert.doesNotMatch(messages[1].token, /provider detail/);
   session.close();
@@ -157,7 +157,7 @@ test('dialogue timeout aborts generation and returns a safe failure response', a
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'Please respond.' }));
 
   assert.equal(errors.length, 1);
-  assert.match(parseSent(sent)[0].token, /cannot complete its analysis/i);
+  assert.match(parseSent(sent)[0].token, /cannot answer just now/i);
   session.close();
 });
 
@@ -174,7 +174,7 @@ test('prolonged caller silence ends the trial after a spoken warning and goodbye
   await new Promise((resolve) => setTimeout(resolve, 75));
 
   const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string });
-  assert.ok(messages.some((message) => /Are you still there/.test(message.token ?? '')));
+  assert.ok(messages.some((message) => /channel has gone quiet, human/.test(message.token ?? '')));
   assert.ok(messages.some((message) => /trial is concluded/.test(message.token ?? '')));
   assert.equal(messages.at(-1)?.type, 'end');
   session.close();

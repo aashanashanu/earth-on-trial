@@ -14,7 +14,7 @@ export function buildRelayTwiML(relayPath: string, callType: 'PSTN' | 'CLIENT'):
   });
   const relay = connect.conversationRelay({
     url: relayUrl,
-    welcomeGreeting: 'This is VEX-9. Your species is under evaluation. State the strongest reason humanity deserves to continue.',
+    welcomeGreeting: "Greetings, human. I am VEX-9, examiner for the Interstellar Tribunal. This fictional trial considers humanity's future; offer one reason or real example that could persuade me your species deserves to continue.",
   });
   relay.parameter({ name: 'callType', value: callType });
 
