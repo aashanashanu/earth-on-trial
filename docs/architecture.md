@@ -1,6 +1,6 @@
 # Architecture
 
-EARTH: ON TRIAL is a voice-first fictional trial. Callers defend humanity to VEX-9; an independently evaluated subset of their answers updates a shared, fictional report. The initial scope and acceptance criteria are in the [requirements](../Project_Requirement_Doccument.md) and [README](../README.md).
+EARTH: ON TRIAL is a voice-first fictional trial. Callers defend humanity to VEX-9; an independently evaluated subset of their answers updates a shared, fictional report. The initial scope and acceptance criteria are in the [product requirements](product-requirements.md) and [README](../README.md).
 
 ## System context
 
@@ -10,22 +10,28 @@ flowchart LR
     browser[Browser dashboard] --> cf[CloudFront]
     browser -->|Twilio Voice SDK| twilio
     cf -->|static content| s3[Private S3 dashboard]
-    cf -->|API and WebSocket| api[Fastify API]
-    twilio -->|signed webhooks and WebSocket| cf
-    api -->|dialogue and evaluation| bedrock[Amazon Bedrock: Nova 2 Lite]
-    api -->|report and evidence| db[(DynamoDB)]
+    cf -->|HTTP API and signed webhooks| http[API Gateway HTTP API]
+    http --> api[HTTP Lambda]
+    twilio -->|signed WebSocket| ws[API Gateway WebSocket API]
+    ws --> router[WebSocket Lambda]
+    router --> queue[SQS FIFO]
+    queue --> worker[Relay worker Lambda]
+    worker -->|response frames| ws
+    api -->|report and call state| db[(DynamoDB)]
+    worker -->|session and evidence state| db
+    worker -->|dialogue and evaluation| bedrock[Amazon Bedrock: Nova 2 Lite]
 ```
 
-This depicts the configured AWS deployment, not a confirmed live deployment. Locally, Vite serves the dashboard and proxies `/api` and `/voice` to the API. Without DynamoDB table names, a non-production API uses an in-memory repository. See [infrastructure](infrastructure.md) for network boundaries and [development](development.md) for local setup.
+This depicts the intended AWS deployment, not a confirmed live deployment. Locally, Vite serves the dashboard and proxies `/api` and `/voice` to the Fastify API, which continues to own the local WebSocket. The deployed Twilio WebSocket connects directly to the API Gateway WebSocket endpoint; API Gateway invokes a lightweight Lambda that queues incoming frames, and an SQS FIFO worker processes them and posts replies back to the connection. See [infrastructure](infrastructure.md) for deployment resources and [development](development.md) for local setup.
 
 ## Main paths
 
 ### Voice and dialogue
 
 1. A phone call reaches Twilio, which POSTs to `/voice/inbound`. For browser calling, the dashboard requests a short-lived access token at `/api/browser/call-token`, then the Twilio Voice SDK initiates a call via the configured TwiML App and `/voice/browser`.
-2. The API validates the Twilio signature and checks admission with the process-local call guard. Accepted calls receive Conversation Relay TwiML pointing to `/voice/relay`; rejected calls receive hangup TwiML.
-3. Twilio opens the signed WebSocket. The API deterministically selects one experiment from the call ID, maintains bounded dialogue history in memory, and streams Bedrock dialogue text back to Conversation Relay.
-4. Interruption and disconnect abort an active stream. Status callbacks and the guard manage call termination on a best-effort basis.
+2. The HTTP Lambda validates the Twilio signature and checks call admission using persisted state. Accepted calls receive Conversation Relay TwiML pointing to the API Gateway WebSocket URL; rejected calls receive hangup TwiML.
+3. Twilio opens the signed WebSocket. API Gateway invokes the WebSocket Lambda for each event; relay messages are queued FIFO and processed asynchronously by the worker. The worker deterministically selects an experiment, loads bounded conversation state, streams Bedrock dialogue text through the API Gateway Management API, and saves updated state.
+4. Interruption and disconnect events are handled across Lambda invocations. Twilio status callbacks update call records; disconnect deletes the conversation context but does not release the call slot until terminal call status is confirmed. A Step Functions Standard workflow waits to the absolute deadline and invokes the end-call Lambda. Its input contains only the hashed call key.
 
 The three experiments are E001, The Connected Species (empathy); E002, The Selfless Species (cooperation); and E003, The Inconsistent Species (long-term reasoning). Dialogue does not directly change the report. Relevant implementation: [app.ts](../apps/api/src/app.ts), [twilio.ts](../apps/api/src/twilio.ts), [voiceRelay.ts](../apps/api/src/voiceRelay.ts), and [callGuard.ts](../apps/api/src/callGuard.ts).
 
@@ -46,8 +52,8 @@ Humanity confidence of at least 70 yields `HUMANITY_PRESERVED`; confidence of at
 
 ## Reliability and current boundaries
 
-- Call grants, active calls, dialogue history, rate limits, and guard state are per process. Restarts and multiple instances can break admission and spend controls. There is no crash recovery for active calls.
-- Dialogue is bounded to eight history messages, 1,200 characters per message and spoken response, a 15-second timeout, and one bounded retry. Evidence evaluation has a 20-second timeout.
+- AWS Lambda instances are ephemeral. Call grants, active-call reservations, relay context, ordering, and call limits must be persisted; do not rely on warm-instance memory for safeguards.
+- Dialogue is bounded to eight history messages, 1,200 characters per message and spoken response, a 30-second timeout, and one bounded retry. Evidence evaluation has a 20-second timeout. Local silence prompts use process timers; they do not persist across serverless Lambda invocations.
 - DynamoDB report reads scan the calls and evidence tables, which is suitable only for small MVP datasets and can grow in cost and latency.
-- Local application tests use mocks. Live Twilio calls, Bedrock behavior and cost, DynamoDB TTL/concurrency, and the full deployed path remain unverified until approved tests are performed.
+- Local application tests use mocks. The project owner confirms live provider behavior and public call access work; this documentation does not independently retest those paths. Bedrock cost, DynamoDB TTL/concurrency, API Gateway WebSocket callbacks, SQS retries/order, and deployed recovery are not verified here.
 - Authentication, retention limitations, and public-exposure risks are detailed in [security and privacy](security-privacy.md).

@@ -1,70 +1,74 @@
 # AWS infrastructure
 
-The Terraform configuration in [infrastructure/aws](../infrastructure/aws) describes a single-instance hackathon deployment. It does not imply that resources have been provisioned or that the deployed voice path has been validated. Follow the [deployment instructions](../README.md#optional-hackathon-deployment-on-aws) only after cost approval.
+The Terraform configuration in [infrastructure/aws](../infrastructure/aws) describes a serverless deployment. It does not imply that resources have been provisioned or that the deployed voice path has been validated. Do not apply it until you have backed up Terraform state, reviewed the plan, and approved the resulting AWS and Twilio costs.
 
-## Terraform modules
-
-The root configuration supplies the AWS provider, variables, outputs, and module wiring. Local modules group resources by responsibility:
-
-| Module | Responsibility |
-| --- | --- |
-| [network](../infrastructure/aws/modules/network) | VPC, subnets, routing, NAT, and the API security group. |
-| [storage](../infrastructure/aws/modules/storage) | DynamoDB tables, ECR repository, and API log group. |
-| [compute](../infrastructure/aws/modules/compute) | EC2 instance, instance role, and bootstrap. |
-| [delivery](../infrastructure/aws/modules/delivery) | S3 dashboard, CloudFront distribution and VPC origin, and public URL parameter. |
-| [github-deploy](../infrastructure/aws/modules/github-deploy) | Optional GitHub OIDC deployment role and policy. |
-
-Existing root input and output names are unchanged. The root [moved.tf](../infrastructure/aws/moved.tf) maps the previous resource addresses into these modules, including every DynamoDB table and optional deployment role. Terraform applies these address changes when planning and applying against existing state.
-
-For an existing deployment, securely back up its state, run `terraform init` from `infrastructure/aws` to register the local modules, and review `terraform plan` before applying. The plan should show moves rather than replacements caused by the refactor; investigate any proposed creates, updates, or deletes, including unrelated drift or AMI changes, before proceeding. The mappings do not themselves provision resources, and a live migration has not been verified.
-
-## Topology
+## Architecture
 
 ```mermaid
 flowchart TB
-    client[Browser / Twilio] -->|HTTPS / WSS| cf[CloudFront distribution]
-    cf -->|origin access control| s3[Private dashboard bucket]
-    cf -->|VPC origin, HTTP :3000| ec2[Private EC2 instance: API container]
-    subgraph VPC["VPC: one availability zone"]
-        ec2 --> nat[NAT gateway in public subnet]
-    end
-    nat --> twilio[Twilio APIs]
-    nat --> ssm[Systems Manager]
-    nat --> db[(DynamoDB tables)]
-    nat --> bedrock[Bedrock]
-    nat --> ecr[ECR image]
-    nat --> logs[CloudWatch Logs]
+    browser[Browser dashboard] --> cf[CloudFront]
+    cf -->|static files| s3[Private S3 bucket]
+    cf -->|HTTP API and Twilio webhooks| http[API Gateway HTTP API]
+    http --> api[HTTP Lambda]
+    twilio[Twilio Conversation Relay] -->|WSS| ws[API Gateway WebSocket API]
+    ws --> router[WebSocket Lambda]
+    router --> queue[SQS FIFO queue]
+    queue --> worker[Relay worker Lambda]
+    worker -->|responses via @connections| ws
+    api --> db[(DynamoDB)]
+    worker --> db
+    worker --> bedrock[Amazon Bedrock]
+    api --> ssm[Parameter Store]
+    worker --> ssm
 ```
 
-The diagram is logical: AWS service access from the private instance uses the NAT gateway in the configured route table. The dashboard is in S3, while the API and WebSocket use an EC2 VPC origin. CloudFront redirects dashboard HTTP requests to HTTPS and requires HTTPS for API paths. The CloudFront-to-EC2 hop is **HTTP**, not end-to-end TLS. EC2 has no public IP or SSH ingress; its security group permits port 3000 from the CloudFront managed origin-facing prefix list, which is broader than a single distribution.
+The dashboard and HTTP API use the CloudFront URL. The Twilio Conversation Relay connection uses the separate `websocket_url` output directly. API Gateway routes WebSocket messages to a Lambda that queues them; an SQS FIFO worker processes them in order and sends generated text back over the API Gateway connection. The worker and HTTP handlers run outside the customer VPC, so this deployment does not require a NAT Gateway.
 
-## Resources and defaults
+The Lambda and API Gateway design is a substantial change from the original EC2 WebSocket server. Conversation/call state must be stored outside Lambda memory. Transient active-call state contains the raw Twilio CallSid only until terminal confirmation; the Step Functions execution receives only the hashed call key. The implementation and local tests do not by themselves prove that Twilio, API Gateway, SQS ordering, Bedrock streaming, and call-limit behavior work together in a live deployment.
 
-| Resource | Purpose and configuration |
+## Resources
+
+| Resource | Purpose |
 | --- | --- |
-| VPC and subnets | `10.40.0.0/16`, one public and one private subnet in the same supported availability zone; internet gateway and one NAT gateway with an Elastic IP. |
-| EC2 | One `t3.small` x86_64 Amazon Linux 2023 instance by default; encrypted 20 GiB gp3 root volume and IMDSv2 required. No autoscaling or redundancy. |
-| CloudFront | Default AWS-provided hostname; private S3 dashboard through origin access control; `/api/*`, `/voice/*`, and `/health` forwarded to the VPC origin with caching disabled. |
-| S3 | Private dashboard bucket with public access blocked. |
-| ECR | API image repository; mutable tags and image scanning on push. |
-| DynamoDB | On-demand `state`, `calls`, and `evidence` tables; string `pk` partition key and TTL on `expiresAt`. |
-| Systems Manager | Public URL parameter, operator-created secret parameters, instance management, and deployment restart commands. |
-| CloudWatch Logs | API log group with seven-day retention. |
-| IAM | Instance role for the configured tables, Nova profile, ECR, parameters, logs, and Systems Manager; optional GitHub OIDC deployment role. |
+| Lambda and Step Functions | HTTP handler, WebSocket event handler, relay worker, and call-ending handler. A Standard workflow waits to the configured call deadline and invokes the end-call handler; terminal callbacks stop the workflow. |
+| API Gateway | HTTP API for REST and Twilio webhooks; WebSocket API for Conversation Relay. |
+| SQS FIFO | Buffers relay messages for ordered, asynchronous processing; main and dead-letter queues retain messages for at most five minutes each. |
+| DynamoDB | On-demand `state`, `calls`, and `evidence` tables with TTL. The `state` table also holds transient serverless call and relay state. |
+| S3 and CloudFront | Private dashboard bucket served through CloudFront origin access control. HTTP API and webhook paths are proxied through CloudFront; the WebSocket URL is a separate API Gateway endpoint. |
+| Bedrock | Nova 2 Lite dialogue and evidence evaluation. Token usage is billed separately from Lambda and API Gateway. |
+| Systems Manager Parameter Store | Public URLs and operator-created `SecureString` parameters. Standard parameters have no additional Parameter Store charge; use the AWS-managed SSM key. |
+| CloudWatch Logs | Lambda logs, configured for seven-day retention. |
+| IAM | Lambda execution roles, API Gateway invoke permissions, and optional GitHub OIDC deployment role. |
 
-Defaults are `us-east-2`, deployment name `earth-on-trial`, profile `us.amazon.nova-2-lite-v1:0`, a 240-second call duration, and three concurrent calls. Terraform variables and validation are defined in [variables.tf](../infrastructure/aws/variables.tf); outputs are in [outputs.tf](../infrastructure/aws/outputs.tf).
+This configuration does not create EC2, a VPC, NAT Gateway, EIP, ECR repository, or managed-instance Systems Manager access. It preserves the DynamoDB report tables, S3 dashboard bucket, CloudFront distribution, public URL parameter, and optional GitHub OIDC role where Terraform state permits in-place updates.
 
-## Bootstrap and secrets
+## Cost and limits
 
-EC2 user data installs Docker and starts a systemd service. On each start, the service obtains the CloudFront URL and allowed secret parameters, constructs a root-only environment file under `/run`, pulls the ECR `latest` image, and runs the API. It retries after failures; the image and URL may not exist during the first attempts. See [user-data.sh.tftpl](../infrastructure/aws/modules/compute/user-data.sh.tftpl).
+Lambda, API Gateway, SQS, DynamoDB on-demand, S3 requests, CloudFront requests/data transfer, and Bedrock model usage are primarily usage-based. There can still be charges for stored objects, retained logs, data transfer, and queue/API requests; this is not a guarantee of a zero bill when idle. See current [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/), [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/), and [Systems Manager Parameter Store pricing](https://aws.amazon.com/systems-manager/pricing/).
 
-Create Twilio and demo-access parameters separately as single-line SecureString values using the default AWS-managed SSM key. Do not put secret values in Terraform inputs, state, GitHub variables, or committed files. The API's instance role and any operator with sufficient SSM access can read these parameters.
+Call duration, concurrency, and model-output limits are important spend safeguards, not a hard AWS spending cap. Set billing alerts and test Twilio and Bedrock costs with explicit approval. The relay worker uses the account's shared Lambda concurrency pool rather than reserved concurrency, which may be unavailable on low-quota accounts. Service-level limits do not prevent all third-party charges.
 
-## State and lifecycle
+## Secrets and configuration
 
-- Terraform defaults to local state. Protect and back up the state; configure a secured remote backend for shared use. Keep the provider lock file under version control.
-- Changing instance user data causes EC2 replacement. A single-instance deployment has downtime, and restarts lose active call state.
-- Terraform does not provision the GitHub OIDC identity provider. Supply the ARN of an existing provider to enable the optional deployment role. Keep that variable configured for future plans.
-- The NAT gateway and instance accrue charges while idle; destroying the stack deletes the report tables. Non-empty dashboard buckets and ECR repositories must be emptied separately before destroy can complete. Secret parameters created outside Terraform also require separate cleanup.
+Create Twilio and browser-access parameters separately under the prefix shown by `terraform output -raw secret_parameter_prefix`, as single-line `SecureString` values. Keep the existing SSM Parameter Store approach; do not put secrets in Git, Terraform variables/state, GitHub variables, or committed files. The Lambda roles can read parameters under this application's prefix. Limit operator access to those parameters and avoid logging their values.
 
-For rollout, troubleshooting, and teardown, see [operations](operations.md). This setup is not highly available, has no configured hard budget cap, and needs approved live validation before a public demo.
+Terraform manages the public URL and WebSocket URL parameters. The HTTP base URL is the CloudFront output; the WebSocket URL is the API Gateway `websocket_url` output.
+
+## Deployment and migration
+
+Build the Lambda artifact before planning or applying:
+
+```sh
+npm ci
+npm run package:lambda --workspace=@earth-on-trial/api
+```
+
+Terraform reads `apps/api/dist/lambda.zip` to create the functions. The GitHub Actions workflow can update function code and upload the dashboard after the initial infrastructure deployment; it does not apply Terraform.
+
+The first plan against an existing EC2 deployment is expected to remove the EC2 instance, VPC, NAT Gateway, EIP, security group, instance IAM resources, ECR repository, and EC2 log group. The S3 bucket, CloudFront distribution, and DynamoDB tables are intended to remain, but review every proposed replacement or deletion. If the old ECR repository contains images, empty it before applying its removal. Back up state and report data; do not apply until you have verified the plan and accepted downtime and resource deletion.
+
+If CloudFront rejects VPC origin deletion because the distribution is still using it, first apply a targeted plan for `module.delivery.aws_cloudfront_distribution.main` to switch the distribution to the HTTP API origin. After that update finishes, generate and review a new full plan and apply it to remove the old VPC origin and remaining resources.
+
+After deployment, update Twilio's inbound and browser Voice URLs to the CloudFront URL. Conversation Relay must use the `websocket_url` output. Verify the CloudFront `/health` endpoint and report API first; only then perform an explicitly approved controlled voice test. No live AWS changes are made by this repository's tests or deployment workflow.
+
+Terraform uses local state by default. Keep it private and backed up, or configure a secured remote backend for collaboration. See [operations](operations.md) for deployment checks and troubleshooting.

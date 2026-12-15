@@ -125,6 +125,34 @@ test('conversation continues to follow up beyond three caller turns', async () =
   session.close();
 });
 
+test('bounded dialogue context and turn numbering can be restored in another session', async () => {
+  const { socket } = createSocket();
+  const model: DialogueModel = { async *streamResponse() { yield 'A response.'; } };
+  const first = createRelaySession({ socket, model });
+  await first.handle(JSON.stringify({ type: 'setup', callSid: 'CA-context' }));
+  for (let i = 0; i < 5; i++) {
+    await first.handle(JSON.stringify({ type: 'prompt', voicePrompt: `${i}${'x'.repeat(1_300)}` }));
+  }
+  const snapshot = first.snapshot();
+  first.close();
+  assert.equal(snapshot.history.length, 8);
+  assert.ok(snapshot.history.every(({ content }) => content.length <= 1_200));
+
+  let context: Parameters<DialogueModel['streamResponse']>[0] | undefined;
+  const turns: number[] = [];
+  const resumed = createRelaySession({
+    socket,
+    initialState: snapshot,
+    model: { async *streamResponse(input) { context = input; yield 'Another response.'; } },
+    onCompletedTurn: ({ turnIndex }) => { turns.push(turnIndex); },
+  });
+  await resumed.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'Another thought.' }));
+  assert.deepEqual(turns, [5]);
+  assert.ok(context?.messages.some(({ content }) => content === 'A response.'));
+  assert.match(context?.systemPrompt ?? '', new RegExp(selectExperiment('CA-context').id));
+  resumed.close();
+});
+
 test('wrap-up waits for the caller to finish and processes the final answer', async () => {
   const { socket, sent } = createSocket();
   const turns: string[] = [];

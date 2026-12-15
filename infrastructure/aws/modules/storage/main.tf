@@ -14,18 +14,3 @@ resource "aws_dynamodb_table" "report" {
     enabled        = true
   }
 }
-
-resource "aws_ecr_repository" "api" {
-  name                 = "${var.name}-api"
-  image_tag_mutability = "MUTABLE"
-  force_delete         = false
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-}
-
-resource "aws_cloudwatch_log_group" "api" {
-  name              = "/${var.name}/api"
-  retention_in_days = 7
-}

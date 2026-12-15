@@ -253,12 +253,12 @@ export function buildApp(options: {
         },
       },
     }, async (request, reply) => {
-      const demoAccessKey = process.env.DEMO_ACCESS_KEY;
-      if (!demoAccessKey) {
+      const browserAccessKey = process.env.BROWSER_ACCESS_KEY;
+      if (!browserAccessKey) {
         return reply.code(503).send({ error: 'Browser calling is not configured' });
       }
-      const suppliedKey = request.headers['x-demo-access-key'];
-      if (typeof suppliedKey !== 'string' || suppliedKey !== demoAccessKey) {
+      const suppliedKey = request.headers['x-browser-access-key'];
+      if (typeof suppliedKey !== 'string' || suppliedKey !== browserAccessKey) {
         return reply.code(403).send({ error: 'Browser calling is not authorized' });
       }
 

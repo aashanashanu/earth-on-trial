@@ -32,20 +32,11 @@ data "aws_iam_policy_document" "github_deploy" {
   count = var.github_oidc_provider_arn == null ? 0 : 1
 
   statement {
-    actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"]
-  }
-
-  statement {
     actions = [
-      "ecr:BatchCheckLayerAvailability",
-      "ecr:BatchGetImage",
-      "ecr:CompleteLayerUpload",
-      "ecr:InitiateLayerUpload",
-      "ecr:PutImage",
-      "ecr:UploadLayerPart",
+      "lambda:GetFunctionConfiguration",
+      "lambda:UpdateFunctionCode",
     ]
-    resources = [var.api_repository_arn]
+    resources = var.lambda_function_arns
   }
 
   statement {
@@ -63,18 +54,6 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = [var.distribution_arn]
   }
 
-  statement {
-    actions = ["ssm:SendCommand"]
-    resources = [
-      var.api_instance_arn,
-      "arn:${var.aws_partition}:ssm:${var.aws_region}::document/AWS-RunShellScript",
-    ]
-  }
-
-  statement {
-    actions   = ["ssm:GetCommandInvocation"]
-    resources = ["*"]
-  }
 }
 
 resource "aws_iam_role_policy" "github_deploy" {

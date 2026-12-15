@@ -1,6 +1,6 @@
 # API and integration reference
 
-The Fastify API listens on port 3000 by default. Routes are defined in [app.ts](../apps/api/src/app.ts); the dashboard uses relative URLs on the same origin. Public report endpoints have no application authentication. They expose sanitized summaries, not caller identifiers or phone numbers.
+Local development runs the Fastify API on port 3000 by default. In AWS, API Gateway HTTP API invokes the Lambda HTTP handler for REST and Twilio webhooks, while a separate API Gateway WebSocket API handles Conversation Relay. Public report endpoints have no application authentication. They expose sanitized summaries, not caller identifiers or phone numbers.
 
 ## HTTP endpoints
 
@@ -10,13 +10,13 @@ The Fastify API listens on port 3000 by default. Routes are defined in [app.ts](
 | `GET /api/report` | Report plus up to 20 newest evidence items | `200` with `storageMode`, `report`, and `evidence`; `503` if repository access fails. |
 | `GET /api/report/evidence?limit=20&offset=0` | Newest-first evidence page with `total`, `limit`, `offset`, `hasMore` | `limit` is an integer from 1 to 50, default 20; `offset` is a non-negative integer, default 0; `400` for invalid limits and `503` for repository failure. |
 | `GET /api/calls/:callId` | Sanitized call summary | Accepts a Twilio call SID or 64-character SHA-256 call identifier. Returns only status, experiment, timing, and a sanitized summary; `400` for invalid identifiers, `404` for missing/expired calls, and `503` for repository failure. |
-| `POST /api/browser/call-token` | Issue a Twilio Voice SDK token | Requires `x-demo-access-key`; returns `{"token":"..."}` and `Cache-Control: no-store`. Missing configuration yields `503`, wrong key `403`, and rate limiting `429` with `Retry-After`. |
+| `POST /api/browser/call-token` | Issue a Twilio Voice SDK token | Requires `x-browser-access-key`; returns `{"token":"..."}` and `Cache-Control: no-store`. Missing configuration yields `503`, wrong key `403`, and rate limiting `429` with `Retry-After`. |
 | `POST /voice/inbound` | Twilio phone-call webhook | Validates signature and form body, then returns Conversation Relay or hangup TwiML. |
 | `POST /voice/browser` | TwiML App browser-call webhook | Validates signature, issued identity, and admission; returns Conversation Relay or hangup TwiML. |
 | `POST /voice/status` | Twilio call status callback | Validates signature, reconciles terminal status, and returns hangup TwiML. |
-| `GET /voice/relay` | Twilio Conversation Relay WebSocket upgrade | Validates the Twilio signature against the configured public WebSocket URL; unauthorized sockets close with code `1008`. |
+| `GET /voice/relay` | Local Conversation Relay WebSocket upgrade | Validates the Twilio signature against the configured public WebSocket URL; unauthorized sockets close with code `1008`. In AWS, Twilio connects to the `websocket_url` output; API Gateway invokes the WebSocket Lambda and SQS FIFO worker. |
 
-Twilio HTTP routes expect `application/x-www-form-urlencoded`, `x-twilio-signature`, `TWILIO_AUTH_TOKEN`, and the exact `PUBLIC_BASE_URL`; missing configuration returns `503`, invalid signatures `403`, and unsupported content type `415`. Configure webhook URLs and provider credentials as described in the [README](../README.md#phase-2-conversation-relay-voice-spike). Do not use the WebSocket as a general public API.
+Twilio HTTP routes expect `application/x-www-form-urlencoded`, `x-twilio-signature`, `TWILIO_AUTH_TOKEN`, and the exact `PUBLIC_BASE_URL`; missing configuration returns `503`, invalid signatures `403`, and unsupported content type `415`. The AWS relay URL is separate from the HTTPS webhook base. Configure webhook URLs and provider credentials as described in the [README](../README.md#phase-2-conversation-relay-voice-spike). Do not use the WebSocket as a general public API.
 
 The token limit is 10 requests per minute **per API process**, shared by all clients and including rejected attempts. It is not a distributed or per-user limit. Each browser token is valid for 300 seconds and is scoped to the configured TwiML App. It does not accept an arbitrary destination.
 

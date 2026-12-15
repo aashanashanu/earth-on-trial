@@ -1,46 +1,47 @@
 # Operations and deployment
 
-This is a runbook for the configured single-instance deployment, not evidence that it is live. Obtain approval before provisioning or making billable provider calls. See the [README deployment procedure](../README.md#optional-hackathon-deployment-on-aws) for exact Terraform, container, dashboard, secret, and GitHub variable setup commands.
+This runbook describes the serverless Terraform configuration; it is not evidence that the stack is live. Obtain approval before provisioning resources or making live Twilio or Bedrock calls. See the [README deployment procedure](../README.md#optional-aws-serverless-deployment) and [infrastructure guide](infrastructure.md).
 
 ## Pre-deployment checklist
 
-1. Estimate EC2, NAT gateway, public IP, EBS, CloudFront, S3, ECR, CloudWatch, DynamoDB, Bedrock, Twilio, and transfer charges. Configure and monitor AWS and Twilio alerts. Alerts are not hard caps.
-2. Review the Terraform plan, region/model access, state storage and AWS IAM permissions. A NAT gateway incurs charges even while the app is idle.
-3. Provision the stack only after approval. Build and push the API image and upload the dashboard as described in the README. Create the required SSM SecureString values separately.
-4. Configure the Twilio number and TwiML App using the CloudFront HTTPS URL. Verify `PUBLIC_BASE_URL` matches that URL exactly. Do not expose voice publicly until independent cost controls and crash/restart recovery are in place.
-5. To enable automatic deployment, restrict the `main` GitHub environment to the `main` branch, configure the GitHub OIDC provider and deployment role, then set the environment or repository variables listed in the [GitHub deployment setup](../README.md#automatic-github-deployment). The workflow fails its configuration check until the variables exist; it does not apply Terraform.
+1. Build the Lambda package before planning: `npm run package:lambda --workspace=@earth-on-trial/api`.
+2. Back up Terraform state and report data. Review the plan carefully, especially removals of the previous EC2, VPC, NAT Gateway, and ECR resources.
+3. Check current AWS, Bedrock, and Twilio pricing. Set billing alerts and call limits; alerts are not hard spending caps.
+4. Configure Standard `SecureString` parameters in Parameter Store. Never commit secrets or place them in Terraform variables/state.
+5. Restrict the GitHub `main` environment to the `main` branch before enabling the optional OIDC deployment role.
 
 ## Deployment and verification
 
-Pushes to `main` and manually dispatched runs on `main` run tests and type checks, build the dashboard, assume the deployment role, push SHA and `latest` API images, restart the EC2 service via Systems Manager, check `/health`, upload the dashboard, and invalidate CloudFront. Runs are serialized. A restart can interrupt calls and erase in-memory call state.
+After an approved apply, configure Twilio's phone number and browser TwiML App HTTP webhooks with the CloudFront `public_url`. Set the Conversation Relay WSS URL to the separate `websocket_url` output.
 
-After an approved deployment:
+The GitHub workflow tests and packages the API, updates Lambda code, publishes dashboard assets to S3, checks the public `/health` endpoint, and invalidates CloudFront. It does not apply Terraform. Runs are serialized, but a code update can affect active calls; schedule deployments when no call is in progress.
 
-1. Check the GitHub Actions run and Systems Manager command status, then open the CloudFront URL.
-2. Check `/health` and `/api/report`. A successful health response only verifies the API process; confirm `storageMode` is `dynamodb` and the report is available separately.
-3. Check that the dashboard loads and shows the same report. After an upload, allow the CloudFront invalidation to complete.
-4. Only with explicit approval, perform controlled phone and browser calls, interruption/end tests, report updates, TTL/concurrency checks, and cost/latency monitoring. Do not record a gate as passed based solely on offline tests.
+After deployment:
+
+1. Check the GitHub Actions run and Lambda function update status.
+2. Open the CloudFront URL; check `/health`, `/api/report`, and the dashboard. Health confirms only that the HTTP Lambda path responds.
+3. Check CloudWatch logs for the HTTP, WebSocket, and relay-worker functions.
+4. Only with explicit approval, make controlled phone and browser calls. Verify call admission, WebSocket connection, ordered message processing, interruptions, call end, evidence updates, and usage/cost monitoring. Offline tests do not validate the live Twilio, API Gateway, SQS, Bedrock, or DynamoDB path.
 
 ## Troubleshooting
 
 | Symptom | Checks |
 | --- | --- |
-| GitHub run fails configuration check | Set all `main` environment or repository variables from Terraform outputs and region; configure the optional GitHub OIDC role. Check the run's first failed step. |
-| OIDC assume-role failure (`Not authorized to perform sts:AssumeRoleWithWebIdentity`) | Check the provider ARN, audience, role ARN, and exact repository/`main` environment subject. Existing roles may still trust the former branch subject; review and apply the targeted `module.github_deploy` Terraform update described in [GitHub deployment setup](../README.md#automatic-github-deployment). Do not weaken the trust with wildcards. |
-| CloudFront 502 or API unavailable | Check that the EC2 instance is running, VPC origin is deployed, security group and NAT routes are intact, the ECR image exists, and the systemd service started. |
-| Service retries or fails startup | Via Session Manager, inspect `/var/log/cloud-init-output.log`, `journalctl -u earth-api`, and the API CloudWatch log group. Check the URL parameter, image, secrets, network, and instance IAM permissions. Avoid copying secrets into logs or tickets. |
-| `/health` works but report returns 503 | Check DynamoDB table names, IAM access, region, and table availability. Health does not validate the repository. |
-| Dashboard shows old content | Confirm S3 sync and completed CloudFront invalidation; check the browser's network response. |
-| Browser token returns 403, 429, or 503 | Check the demo key, shared per-process rate limit, required Twilio credentials, and guard settings. Do not share the key in logs. |
-| Twilio webhook or relay is rejected | Check the exact public URL, webhook method and form content type, Twilio signature/auth token, and WSS route. |
-| Relay returns HTTP 500 with `socket.close is not a function` | Deploy an API version that registers the relay route after the WebSocket plugin, then verify the public WSS upgrade. |
-| No evidence or model error | Check a meaningful completed turn, Bedrock model access and region, evaluation/validation logs, and repository health. Evidence validation errors include a safe `validationReason` without caller text. A dialogue `ValidationException` saying the conversation must start with a user message means an outdated API is sending assistant-first history; deploy the current API. Invalid evaluator output intentionally produces no update. Past failed turns cannot be replayed because full transcripts are not retained. |
+| GitHub run fails configuration check | Set all `main` environment variables from Terraform outputs and the AWS region; configure the optional GitHub OIDC role. |
+| OIDC assume-role failure (`Not authorized to perform sts:AssumeRoleWithWebIdentity`) | Check provider ARN, audience, role ARN, exact repository/`main` subject, and the GitHub environment branch restriction. Do not weaken trust with wildcards. |
+| CloudFront returns 502 or `/health` fails | Check the HTTP API integration, Lambda permissions, deployed function code, function timeout, and Lambda logs. |
+| Twilio rejects the webhook or WebSocket | Verify the exact CloudFront HTTP URL, separate API Gateway `websocket_url`, POST method, signature/auth token, and Twilio callback configuration. |
+| WebSocket connects but no response arrives | Check the WebSocket Lambda logs, SQS FIFO queue and dead-letter queue, event-source mapping, relay-worker concurrency/timeouts, and API Gateway Management API permissions. |
+| `/health` works but report returns 503 | Check DynamoDB table names and permissions, region, and table availability. Health does not validate the repository. |
+| Browser token returns 403, 429, or 503 | Check the browser access key, rate limits, required Twilio parameters, and call-admission state. Do not share the key in logs. |
+| No evidence or model error | Check a meaningful completed turn, Bedrock model access and region, evaluation/validation logs, and repository health. Invalid evaluator output intentionally produces no update. |
+| Relay messages are in the dead-letter queue | Inspect the Lambda error and queue receive count without copying caller data or secrets into tickets; after correcting the cause, replay only messages that are safe and still relevant. |
 
-CloudWatch application logs are configured for seven days; other AWS and Twilio logs or provider data have their own settings. Treat logs and diagnostic output as potentially sensitive.
+Lambda logs are configured for seven-day retention. Treat log output as potentially sensitive and avoid including credentials, full caller turns, or phone numbers.
 
 ## Stop, recover, and tear down
 
-- For unexpected usage or abuse, immediately restrict or disable the relevant Twilio call paths using provider controls, and stop the API service via Session Manager. Check active calls and usage directly with Twilio; stopping the process does not guarantee that calls end or charges stop. Prevent automatic deployments from restarting the service while responding.
-- Restore a known-good API image by deliberately retagging/re-pushing it as `latest` and restarting the instance service; restore a dashboard build and invalidate CloudFront. Verify both before resuming calls. GitHub pushes also retain SHA tags, subject to ECR retention and cleanup.
-- Before teardown, back up needed report data and coordinate with users. Follow the README destroy instructions: DynamoDB data is deleted, and the non-empty S3 bucket, ECR images, and separately created SSM secrets require explicit cleanup. Review remaining AWS and Twilio resources and charges afterwards.
-- For a privacy/deletion request, locate the call by a supplied hashed identifier or coordinated timeframe, delete matching call/evidence rows and report state as appropriate, and check Twilio, Bedrock, backup, and log retention separately. Do not ask callers to send transcripts or secrets. Do not bypass application or provider deletion controls or share the requester's information in tickets or logs.
+- For unexpected usage, disable the relevant Twilio call paths or API Gateway routes, and reduce Lambda reserved concurrency if needed. Check active calls and usage directly with Twilio; disabling a route does not guarantee that already connected calls end.
+- For an application rollback, redeploy a previously approved Lambda package through the protected GitHub environment. Verify HTTP and WebSocket functions and the dashboard before resuming calls.
+- Before teardown, back up needed report data and coordinate with users. Review `terraform plan -destroy`; the S3 dashboard bucket must be emptied separately. Destroying the DynamoDB tables permanently deletes report data. Separately created SSM secrets under `/secrets/` need deliberate cleanup.
+- For privacy/deletion requests, locate the call by a supplied hashed identifier or coordinated timeframe, delete matching call/evidence/session records as appropriate, and check Twilio, Bedrock, backups, and logs separately. Do not ask callers to send transcripts or secrets.

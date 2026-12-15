@@ -10,7 +10,7 @@ const baseUrl = 'https://example.test';
 const authToken = 'test-auth-token';
 process.env.PUBLIC_BASE_URL = baseUrl;
 process.env.TWILIO_AUTH_TOKEN = authToken;
-process.env.DEMO_ACCESS_KEY = 'test-demo-key';
+process.env.BROWSER_ACCESS_KEY = 'test-browser-key';
 process.env.TWILIO_ACCOUNT_SID = `AC${'1'.repeat(32)}`;
 process.env.TWILIO_API_KEY_SID = `SK${'2'.repeat(32)}`;
 process.env.TWILIO_API_KEY_SECRET = 'test-api-secret';
@@ -211,7 +211,7 @@ test('browser token endpoint requires authorization and limits all attempts', as
   const authorized = await app.inject({
     method: 'POST',
     url: '/api/browser/call-token',
-    headers: { 'x-demo-access-key': 'test-demo-key' },
+    headers: { 'x-browser-access-key': 'test-browser-key' },
   });
   assert.equal(authorized.statusCode, 200);
   assert.equal(typeof authorized.json().token, 'string');
@@ -220,7 +220,7 @@ test('browser token endpoint requires authorization and limits all attempts', as
     const denied = await app.inject({
       method: 'POST',
       url: '/api/browser/call-token',
-      headers: { 'x-demo-access-key': 'wrong', 'x-forwarded-for': `192.0.2.${i}` },
+      headers: { 'x-browser-access-key': 'wrong', 'x-forwarded-for': `192.0.2.${i}` },
     });
     assert.equal(denied.statusCode, 403);
   }
@@ -228,7 +228,7 @@ test('browser token endpoint requires authorization and limits all attempts', as
   const limited = await app.inject({
     method: 'POST',
     url: '/api/browser/call-token',
-    headers: { 'x-demo-access-key': 'test-demo-key' },
+    headers: { 'x-browser-access-key': 'test-browser-key' },
   });
   assert.equal(limited.statusCode, 429);
   assert.ok(Number(limited.headers['retry-after']) > 0);
@@ -238,7 +238,7 @@ test('browser token endpoint requires authorization and limits all attempts', as
   const afterWindow = await app.inject({
     method: 'POST',
     url: '/api/browser/call-token',
-    headers: { 'x-demo-access-key': 'test-demo-key' },
+    headers: { 'x-browser-access-key': 'test-browser-key' },
   });
   assert.equal(afterWindow.statusCode, 200);
 });
@@ -246,9 +246,9 @@ test('browser token endpoint requires authorization and limits all attempts', as
 test('browser token endpoint fails closed without an access key in development', async (t) => {
   const app = buildApp({ callControl });
   t.after(() => app.close());
-  const previous = process.env.DEMO_ACCESS_KEY;
-  delete process.env.DEMO_ACCESS_KEY;
-  t.after(() => { process.env.DEMO_ACCESS_KEY = previous; });
+  const previous = process.env.BROWSER_ACCESS_KEY;
+  delete process.env.BROWSER_ACCESS_KEY;
+  t.after(() => { process.env.BROWSER_ACCESS_KEY = previous; });
   const response = await app.inject({ method: 'POST', url: '/api/browser/call-token' });
   assert.equal(response.statusCode, 503);
 });
@@ -260,7 +260,7 @@ test('browser grants are single-use and share capacity with inbound calls', asyn
   const tokenResponse = await app.inject({
     method: 'POST',
     url: '/api/browser/call-token',
-    headers: { 'x-demo-access-key': 'test-demo-key' },
+    headers: { 'x-browser-access-key': 'test-browser-key' },
   });
   const jwt: string = tokenResponse.json().token;
   const claims: { grants: { identity: string } } = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
@@ -307,7 +307,7 @@ test('voice access fails closed when limits are missing', async (t) => {
   }));
   assert.match(response.body, /<Hangup/);
   const token = await app.inject({
-    method: 'POST', url: '/api/browser/call-token', headers: { 'x-demo-access-key': 'test-demo-key' },
+    method: 'POST', url: '/api/browser/call-token', headers: { 'x-browser-access-key': 'test-browser-key' },
   });
   assert.equal(token.statusCode, 503);
 });

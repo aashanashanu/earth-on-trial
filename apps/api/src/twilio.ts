@@ -7,7 +7,7 @@ export function buildRelayTwiML(relayPath: string, callType: 'PSTN' | 'CLIENT'):
     throw new Error('PUBLIC_BASE_URL is required for voice webhooks');
   }
 
-  const relayUrl = `${publicBaseUrl.replace(/^https?:/, 'wss:')}${relayPath}`;
+  const relayUrl = process.env.PUBLIC_WEBSOCKET_URL ?? `${publicBaseUrl.replace(/^https?:/, 'wss:')}${relayPath}`;
   const voiceResponse = new twilio.twiml.VoiceResponse();
   const connect = voiceResponse.connect({
     action: `${publicBaseUrl}/voice/status`,

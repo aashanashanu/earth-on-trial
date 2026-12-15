@@ -17,21 +17,6 @@ resource "aws_cloudfront_origin_access_control" "dashboard" {
   signing_protocol                  = "sigv4"
 }
 
-resource "aws_cloudfront_vpc_origin" "api" {
-  vpc_origin_endpoint_config {
-    name                   = "${var.name}-api"
-    arn                    = var.api_instance_arn
-    http_port              = 3000
-    https_port             = 443
-    origin_protocol_policy = "http-only"
-
-    origin_ssl_protocols {
-      items    = ["TLSv1.2"]
-      quantity = 1
-    }
-  }
-}
-
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
   default_root_object = "index.html"
@@ -44,11 +29,14 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   origin {
-    domain_name = var.api_instance_private_dns
+    domain_name = var.api_origin_domain
     origin_id   = "api"
 
-    vpc_origin_config {
-      vpc_origin_id = aws_cloudfront_vpc_origin.api.id
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
     }
   }
 

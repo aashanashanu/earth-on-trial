@@ -28,7 +28,14 @@ export interface DialogueModel {
 
 export interface RelaySession {
   handle(rawMessage: string): Promise<void>;
+  snapshot(): RelaySessionSnapshot;
   close(): void;
+}
+
+export interface RelaySessionSnapshot {
+  callSid: string;
+  turnIndex: number;
+  history: DialogueMessage[];
 }
 
 interface RelayCallStartEvent {
@@ -128,6 +135,7 @@ function parseMessage(rawMessage: string): Record<string, unknown> | undefined {
 export function createRelaySession(options: {
   socket: RelaySocket;
   model: DialogueModel;
+  initialState?: RelaySessionSnapshot;
   timeoutMs?: number;
   silenceTimeoutMs?: number;
   goodbyeGraceMs?: number;
@@ -137,10 +145,12 @@ export function createRelaySession(options: {
   onProcessingError?: (error: unknown) => void;
   onError?: (error: unknown) => void;
 }): RelaySession {
-  let experiment = selectExperiment('unknown-call');
-  let callSid = '';
-  let turnIndex = 0;
-  let history: DialogueMessage[] = [];
+  let callSid = options.initialState?.callSid ?? '';
+  let experiment = selectExperiment(callSid || 'unknown-call');
+  let turnIndex = options.initialState?.turnIndex ?? 0;
+  let history: DialogueMessage[] = (options.initialState?.history ?? [])
+    .slice(-maxHistoryMessages)
+    .map(({ role, content }) => ({ role, content: content.slice(0, maxMessageCharacters) }));
   let activeController: AbortController | undefined;
   let consecutiveSilences = 0;
   let silenceStage = 0;
@@ -288,6 +298,13 @@ export function createRelaySession(options: {
   }
 
   return {
+    snapshot(): RelaySessionSnapshot {
+      return {
+        callSid,
+        turnIndex,
+        history: history.map(({ role, content }) => ({ role, content })),
+      };
+    },
     async handle(rawMessage: string): Promise<void> {
       if (closed || ending) return;
       const message = parseMessage(rawMessage);

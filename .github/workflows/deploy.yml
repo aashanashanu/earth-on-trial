@@ -22,17 +22,21 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-      API_REPOSITORY: ${{ vars.API_REPOSITORY }}
+      HTTP_LAMBDA_NAME: ${{ vars.HTTP_LAMBDA_NAME }}
+      WEBSOCKET_LAMBDA_NAME: ${{ vars.WEBSOCKET_LAMBDA_NAME }}
+      RELAY_WORKER_LAMBDA_NAME: ${{ vars.RELAY_WORKER_LAMBDA_NAME }}
+      END_CALL_LAMBDA_NAME: ${{ vars.END_CALL_LAMBDA_NAME }}
       DASHBOARD_BUCKET: ${{ vars.DASHBOARD_BUCKET }}
       DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
-      API_INSTANCE_ID: ${{ vars.API_INSTANCE_ID }}
       PUBLIC_URL: ${{ vars.PUBLIC_URL }}
     steps:
       - name: Check deployment configuration
         run: |
           for pair in "AWS_REGION=$AWS_REGION" "AWS_ROLE_ARN=$AWS_ROLE_ARN" \
-            "API_REPOSITORY=$API_REPOSITORY" "DASHBOARD_BUCKET=$DASHBOARD_BUCKET" \
-            "DISTRIBUTION_ID=$DISTRIBUTION_ID" "API_INSTANCE_ID=$API_INSTANCE_ID" "PUBLIC_URL=$PUBLIC_URL"; do
+            "HTTP_LAMBDA_NAME=$HTTP_LAMBDA_NAME" "WEBSOCKET_LAMBDA_NAME=$WEBSOCKET_LAMBDA_NAME" \
+            "RELAY_WORKER_LAMBDA_NAME=$RELAY_WORKER_LAMBDA_NAME" "END_CALL_LAMBDA_NAME=$END_CALL_LAMBDA_NAME" \
+            "DASHBOARD_BUCKET=$DASHBOARD_BUCKET" \
+            "DISTRIBUTION_ID=$DISTRIBUTION_ID" "PUBLIC_URL=$PUBLIC_URL"; do
             if [ -z "${pair#*=}" ]; then
               echo "::error::Set the GitHub Actions variable ${pair%%=*} before deploying."
               exit 1
@@ -50,6 +54,7 @@ jobs:
           npm ci
           npm test
           npm run typecheck
+          npm run package:lambda --workspace=@earth-on-trial/api
           npm run build --workspace=@earth-on-trial/dashboard
 
       - name: Assume AWS deployment role
@@ -58,23 +63,15 @@ jobs:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Build and push API image
+      - name: Deploy Lambda functions
         run: |
           set -euo pipefail
-          registry="${API_REPOSITORY%%/*}"
-          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
-          docker build --platform linux/amd64 -t "$API_REPOSITORY:latest" -t "$API_REPOSITORY:$GITHUB_SHA" .
-          docker push "$API_REPOSITORY:$GITHUB_SHA"
-          docker push "$API_REPOSITORY:latest"
-
-      - name: Restart API
-        run: |
-          set -euo pipefail
-          command_id=$(aws ssm send-command --instance-ids "$API_INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
-            --parameters 'commands=["systemctl restart earth-api"]' \
-            --query 'Command.CommandId' --output text)
-          aws ssm wait command-executed --command-id "$command_id" --instance-id "$API_INSTANCE_ID"
+          for function_name in "$HTTP_LAMBDA_NAME" "$WEBSOCKET_LAMBDA_NAME" \
+            "$RELAY_WORKER_LAMBDA_NAME" "$END_CALL_LAMBDA_NAME"; do
+            aws lambda update-function-code --function-name "$function_name" \
+              --zip-file fileb://apps/api/dist/lambda.zip
+            aws lambda wait function-updated-v2 --function-name "$function_name"
+          done
           curl --fail --silent --show-error --retry 30 --retry-delay 10 --retry-all-errors \
             --max-time 10 "$PUBLIC_URL/health"
 

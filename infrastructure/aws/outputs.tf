@@ -10,12 +10,32 @@ output "distribution_id" {
   value = module.delivery.distribution_id
 }
 
-output "api_repository_url" {
-  value = module.storage.api_repository_url
+output "http_api_endpoint" {
+  value = module.serverless.http_api_endpoint
 }
 
-output "api_instance_id" {
-  value = module.compute.instance_id
+output "websocket_url" {
+  value = module.serverless.websocket_url
+}
+
+output "lambda_function_names" {
+  value = module.serverless.lambda_function_names
+}
+
+output "http_lambda_name" {
+  value = module.serverless.http_lambda_name
+}
+
+output "websocket_lambda_name" {
+  value = module.serverless.websocket_lambda_name
+}
+
+output "relay_worker_lambda_name" {
+  value = module.serverless.relay_worker_lambda_name
+}
+
+output "end_call_lambda_name" {
+  value = module.serverless.end_call_lambda_name
 }
 
 output "secret_parameter_prefix" {

@@ -1,5 +1,5 @@
 variable "aws_region" {
-  description = "AWS region supporting CloudFront VPC origins and the chosen Bedrock profile."
+  description = "AWS region for Lambda, API Gateway, DynamoDB, and the chosen Bedrock profile."
   type        = string
   default     = "us-east-2"
 }
@@ -15,12 +15,6 @@ variable "name" {
   }
 }
 
-variable "instance_type" {
-  description = "Single x86_64 EC2 instance for the API."
-  type        = string
-  default     = "t3.small"
-}
-
 variable "bedrock_model_id" {
   description = "Nova 2 Lite inference profile ID available in the selected region."
   type        = string
@@ -33,7 +27,7 @@ variable "bedrock_model_id" {
 }
 
 variable "max_call_duration_seconds" {
-  description = "Best-effort per-call duration limit."
+  description = "Maximum voice-call duration enforced by the serverless call controls."
   type        = number
   default     = 240
 
@@ -44,13 +38,13 @@ variable "max_call_duration_seconds" {
 }
 
 variable "max_concurrent_calls" {
-  description = "Best-effort call concurrency limit for the single API process."
+  description = "Maximum concurrent voice calls."
   type        = number
   default     = 3
 
   validation {
-    condition     = var.max_concurrent_calls >= 1 && floor(var.max_concurrent_calls) == var.max_concurrent_calls
-    error_message = "The concurrency must be a positive integer."
+    condition     = var.max_concurrent_calls >= 1 && var.max_concurrent_calls <= 100 && floor(var.max_concurrent_calls) == var.max_concurrent_calls
+    error_message = "The concurrency must be an integer between 1 and 100."
   }
 }
 

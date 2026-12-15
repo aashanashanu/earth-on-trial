@@ -2,10 +2,6 @@ variable "name" {
   type = string
 }
 
-variable "api_instance_arn" {
-  type = string
-}
-
-variable "api_instance_private_dns" {
+variable "api_origin_domain" {
   type = string
 }

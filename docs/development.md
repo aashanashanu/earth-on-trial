@@ -7,10 +7,11 @@
 | [apps/api/src](../apps/api/src) | Fastify routes, Twilio, Bedrock clients, conversation, evidence, scoring, and repositories. |
 | [apps/api/test](../apps/api/test) | Offline Node test-runner tests and mocked integrations. |
 | [apps/dashboard](../apps/dashboard) | React/Vite dashboard and browser-call control. |
-| [infrastructure/aws](../infrastructure/aws) | Terraform root, local modules, instance bootstrap, and mock-provider tests; see [infrastructure](infrastructure.md#terraform-modules). |
+| [infrastructure/aws](../infrastructure/aws) | Terraform root, serverless modules, and mock-provider tests; see [infrastructure](infrastructure.md). |
 | [Dockerfile](../Dockerfile) | Production API image; compiles TypeScript and installs production dependencies. |
 | [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | Main-branch and manual GitHub Actions deployment. |
-| [plan.md](../plan.md) | Phases, constraints, and pending live-validation gates. |
+| [Product requirements](product-requirements.md) | Product scope, privacy, and acceptance conditions. |
+| [Judge guide](judge-guide.md) | Readiness status and evaluation walkthrough. |
 
 ## Start locally
 
@@ -56,7 +57,7 @@ Tests and successful local builds do not prove live provider compatibility, pric
 
 ## Configuration overview
 
-The canonical local variable list is [.env.example](../.env.example). `PUBLIC_BASE_URL` must match the externally visible HTTPS origin for Twilio signature checks. `AWS_REGION` and `BEDROCK_MODEL_ID` select the model region and profile. Set all three DynamoDB table names together, or none for local memory mode; production requires all three. Voice credentials, demo key, and call limits are described in the [README](../README.md#phase-2-conversation-relay-voice-spike).
+The canonical local variable list is [.env.example](../.env.example). `PUBLIC_BASE_URL` must match the externally visible HTTPS origin for Twilio signature checks. `AWS_REGION` and `BEDROCK_MODEL_ID` select the model region and profile. Set all three DynamoDB table names together, or none for local memory mode; production requires all three. Voice credentials, browser access key, and call limits are described in the [README](../README.md#phase-2-conversation-relay-voice-spike).
 
 ## Change checklist
 

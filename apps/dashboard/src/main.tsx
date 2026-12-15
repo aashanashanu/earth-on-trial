@@ -146,20 +146,20 @@ function BrowserCall(props: { onCallEnd: () => void }) {
 
     try {
       const headers: Record<string, string> = {};
-      const demoAccessKey = window.localStorage.getItem('vex-demo-access-key');
-      if (demoAccessKey) headers['x-demo-access-key'] = demoAccessKey;
+      const browserAccessKey = window.localStorage.getItem('vex-browser-access-key');
+      if (browserAccessKey) headers['x-browser-access-key'] = browserAccessKey;
 
       const tokenResponse = await fetch('/api/browser/call-token', { method: 'POST', headers });
       if (tokenResponse.status === 403) {
         const key = window.prompt('Enter the judge access key');
         if (!key) throw new Error('Judge access key was not provided.');
-        headers['x-demo-access-key'] = key;
+        headers['x-browser-access-key'] = key;
         const retryResponse = await fetch('/api/browser/call-token', { method: 'POST', headers });
         if (retryResponse.status === 429) {
           throw new Error('Too many call attempts. Please wait a minute and try again.');
         }
         if (!retryResponse.ok) throw new Error('Browser calling is not authorized.');
-        window.localStorage.setItem('vex-demo-access-key', key);
+        window.localStorage.setItem('vex-browser-access-key', key);
         await connectWithToken(await readCallToken(retryResponse));
         return;
       }
@@ -188,7 +188,7 @@ function BrowserCall(props: { onCallEnd: () => void }) {
     device.on('incoming', () => {
       disposeVoice();
       setStatus('error');
-      setMessage('Incoming calls are not enabled on this demo.');
+      setMessage('Incoming calls are not enabled in the browser calling experience.');
     });
 
     const call = await device.connect({ params: { callType: 'browser' } });
