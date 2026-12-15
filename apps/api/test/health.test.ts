@@ -26,11 +26,24 @@ test('relay text includes the Conversation Relay streaming fields', () => {
   relayText(socket, { token: 'Complete.', last: true });
   assert.deepEqual(JSON.parse(sent[0]), {
     type: 'text',
-    token: 'Complete.',
+    token: '<prosody rate="85%">Complete.</prosody>',
     last: true,
     interruptible: true,
     preemptible: false,
   });
+});
+
+test('relay text escapes SSML-sensitive characters inside the slower speech wrapper', () => {
+  const sent: string[] = [];
+  const socket: RelaySocket = {
+    send: (value) => sent.push(value),
+    close: () => undefined,
+  };
+  relayText(socket, { token: 'A < B & C > D', last: true });
+  assert.equal(
+    (JSON.parse(sent[0]) as { token: string }).token,
+    '<prosody rate="85%">A &lt; B &amp; C &gt; D</prosody>',
+  );
 });
 
 test('relay TwiML contains ConversationRelay and VEX-9 welcome text', () => {
@@ -39,4 +52,6 @@ test('relay TwiML contains ConversationRelay and VEX-9 welcome text', () => {
   assert.match(xml, /<ConversationRelay[^>]*>/);
   assert.match(xml, /wss:\/\/example\.test\/voice\/relay/);
   assert.match(xml, /VEX-9/);
+  assert.match(xml, /ttsProvider="Amazon"/);
+  assert.match(xml, /voice="Matthew-Neural"/);
 });

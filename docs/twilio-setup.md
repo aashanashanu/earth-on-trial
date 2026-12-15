@@ -25,6 +25,8 @@ In Twilio Console, go to **Communications → Voice → Settings → Privacy & S
 
 The app validates Twilio signatures and checks that the called number matches `TWILIO_PHONE_NUMBER`. Its TwiML supplies the signed WebSocket endpoint and call-status action; do not replace them with a general-purpose public WebSocket. See [Twilio's incoming call setup](https://www.twilio.com/docs/voice/tutorials/how-to-respond-to-incoming-phone-calls).
 
+Conversation Relay uses Amazon Polly's Matthew neural voice, with SSML prosody set to 85% speed for VEX-9's spoken responses.
+
 ## 3. Configure browser calling
 
 Skip this section if only phone calls are needed.

@@ -320,6 +320,7 @@ export function buildApp(options: {
         }, 'Evidence processing or persistence failed'),
         onError: (error) => app.log.error({
           errorType: error instanceof Error ? error.name : 'UnknownError',
+          errorMessage: error instanceof Error ? error.message.slice(0, 300) : undefined,
         }, 'VEX-9 dialogue generation failed'),
       });
       socket.on('close', () => relaySession.close());

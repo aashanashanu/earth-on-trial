@@ -71,13 +71,22 @@ const experiments: Experiment[] = [
 const maxHistoryMessages = 8;
 const maxMessageCharacters = 1_200;
 const maxSpokenResponseCharacters = 1_200;
+const defaultDialogueTimeoutMs = 30_000;
 const silenceTimeoutMs = 20_000;
 const goodbyeGraceMs = 4_000;
+
+function speechToken(token: string): string {
+  const escapedToken = token
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+  return `<prosody rate="85%">${escapedToken}</prosody>`;
+}
 
 export function relayText(socket: RelaySocket, options: RelayTextOptions): void {
   socket.send(JSON.stringify({
     type: 'text',
-    token: options.token,
+    token: speechToken(options.token),
     last: options.last,
     interruptible: options.interruptible ?? true,
     preemptible: options.preemptible ?? false,
@@ -217,7 +226,7 @@ export function createRelaySession(options: {
     activeController = controller;
     const timeout = setTimeout(
       () => controller.abort(new Error('Dialogue response timed out')),
-      options.timeoutMs ?? 15_000,
+      options.timeoutMs ?? defaultDialogueTimeoutMs,
     );
     const userMessage = prompt.slice(0, maxMessageCharacters);
     const requestHistory = [

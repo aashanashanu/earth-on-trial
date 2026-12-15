@@ -20,6 +20,12 @@ function parseSent(sent: string[]) {
   return sent.map((message) => JSON.parse(message) as { token: string; last: boolean });
 }
 
+function spokenText(token: string): string {
+  const match = /^<prosody rate="85%">([\s\S]*)<\/prosody>$/.exec(token);
+  assert.ok(match, 'text tokens should use the configured slower speech rate');
+  return match[1];
+}
+
 test('experiment selection is stable for the same call and selects a curated scenario', () => {
   const first = selectExperiment('CA123');
   assert.deepEqual(selectExperiment('CA123'), first);
@@ -70,11 +76,11 @@ test('setup selects an experiment and completed turns stream concise dialogue wi
 
   const messages = parseSent(sent);
   assert.equal(messages[0].last, true);
-  assert.equal(messages[0].token, selectExperiment('CA123').opening);
+  assert.equal(spokenText(messages[0].token), selectExperiment('CA123').opening);
   assert.equal(messages[1].last, false);
-  assert.equal(messages[1].token.length, 96);
+  assert.equal(spokenText(messages[1].token).length, 96);
   assert.equal(messages[2].last, true);
-  assert.match(messages[2].token, /concrete response/i);
+  assert.match(spokenText(messages[2].token), /concrete response/i);
   assert.match(modelInput?.systemPrompt ?? '', /VEX-9/);
   assert.match(modelInput?.systemPrompt ?? '', /Current experiment: E00[1-3]/);
   assert.deepEqual(modelInput?.messages.map(({ role }) => role), ['assistant', 'user']);
@@ -128,8 +134,8 @@ test('silence and model errors produce explicit safe voice responses', async () 
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'A claim.' }));
 
   const messages = parseSent(sent);
-  assert.match(messages[0].token, /silence leaves my inquiry unanswered/i);
-  assert.match(messages[1].token, /cannot answer just now/i);
+  assert.match(spokenText(messages[0].token), /silence leaves my inquiry unanswered/i);
+  assert.match(spokenText(messages[1].token), /cannot answer just now/i);
   assert.equal(errors.length, 1);
   assert.doesNotMatch(messages[1].token, /provider detail/);
   session.close();
@@ -183,7 +189,7 @@ test('dialogue timeout aborts generation and returns a safe failure response', a
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'Please respond.' }));
 
   assert.equal(errors.length, 1);
-  assert.match(parseSent(sent)[0].token, /cannot answer just now/i);
+  assert.match(spokenText(parseSent(sent)[0].token), /cannot answer just now/i);
   session.close();
 });
 
