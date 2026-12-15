@@ -180,7 +180,22 @@ The GitHub Actions workflow deploys pushes to `main` and can also be started man
 After approving costs and provisioning the infrastructure:
 
 1. In GitHub, configure the `main` environment's deployment branch policy to allow only the `main` branch. The OIDC environment subject does not include the branch, so this restriction protects the AWS role even if another workflow uses the environment.
-2. In AWS IAM, use the existing GitHub OIDC identity provider if present, or create one with provider URL `https://token.actions.githubusercontent.com` and audience `sts.amazonaws.com`. Set Terraform's `github_oidc_provider_arn` variable to that provider's ARN and review/apply the updated plan. Keep this value configured for subsequent Terraform runs (for example, in the ignored `terraform.tfvars` file), or Terraform will plan to remove the role. Terraform creates a deployment role scoped to this repository's `main` environment and these deployment resources. The default trust subject uses this repository's immutable GitHub owner and repository IDs; if GitHub emits the name-based subject, set `github_oidc_subject` to `repo:aashanashanu/earth-on-trial:environment:main` instead. Do not use a wildcard. Existing deployments must apply the updated trust policy before the workflow can assume the role.
+2. In AWS IAM, use the existing GitHub OIDC identity provider if present, or create one with provider URL `https://token.actions.githubusercontent.com` and audience `sts.amazonaws.com`. Set Terraform's `github_oidc_provider_arn` variable to that provider's ARN and review/apply the updated plan. Keep this value configured for subsequent Terraform runs (for example, in the ignored `terraform.tfvars` file), or Terraform will plan to remove the role. Terraform creates a deployment role scoped to this repository's `main` environment and these deployment resources. The default trust subject uses this repository's immutable GitHub owner and repository IDs; if GitHub emits the name-based subject, set `github_oidc_subject` to `repo:aashanashanu/earth-on-trial:environment:main` instead. Do not use a wildcard.
+
+   If an existing deployment fails at **Assume AWS deployment role** with `Not authorized to perform sts:AssumeRoleWithWebIdentity`, its IAM role may still trust the former branch subject rather than this workflow's `main` environment subject. From the repository root, initialize and review only the deployment-role module:
+
+   ```sh
+   terraform -chdir=infrastructure/aws init
+   terraform -chdir=infrastructure/aws plan -target=module.github_deploy
+   ```
+
+   Confirm the plan updates the role's OIDC trust subject to the configured `main` environment subject and does not replace unrelated resources, then apply that targeted change:
+
+   ```sh
+   terraform -chdir=infrastructure/aws apply -target=module.github_deploy
+   ```
+
+   Keep `github_oidc_provider_arn` configured for this apply. Restrict the GitHub `main` environment to the `main` branch before deploying. Do not retry the workflow until the trust-policy update succeeds.
 3. In GitHub **Settings → Environments → main → Environment variables**, add the following variables (repository Actions variables also work). Use Terraform outputs from `infrastructure/aws`; `AWS_REGION` must match the Terraform region.
 
    | GitHub variable | Value |

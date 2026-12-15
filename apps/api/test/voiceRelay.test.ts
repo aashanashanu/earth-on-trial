@@ -27,6 +27,32 @@ test('experiment selection is stable for the same call and selects a curated sce
   assert.ok(first.opening.length > 0);
 });
 
+test('experiment openings are direct questions without requesting examples or past events', () => {
+  const expected = [
+    {
+      sessionId: 'experiment-4',
+      id: 'E001',
+      opening: 'What does connection mean to a species that can communicate across the planet, yet still experiences isolation?',
+    },
+    {
+      sessionId: 'experiment-0',
+      id: 'E002',
+      opening: 'Why would a human risk their safety to help a stranger or another living creature?',
+    },
+    {
+      sessionId: 'experiment-5',
+      id: 'E003',
+      opening: 'If humans understand long-term risks, why do they sometimes prioritize immediate rewards?',
+    },
+  ];
+
+  for (const { sessionId, id, opening } of expected) {
+    const experiment = selectExperiment(sessionId);
+    assert.equal(experiment.id, id);
+    assert.equal(experiment.opening, opening);
+  }
+});
+
 test('setup selects an experiment and completed turns stream concise dialogue with context', async () => {
   const { socket, sent } = createSocket();
   let modelInput: Parameters<DialogueModel['streamResponse']>[0] | undefined;

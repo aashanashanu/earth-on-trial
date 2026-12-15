@@ -54,17 +54,17 @@ const experiments: Experiment[] = [
   {
     id: 'E001',
     name: 'The Connected Species',
-    opening: 'Your species can send a thought across a planet in a second, yet still leave one another profoundly alone. Tell me, human: when has a connection between people changed what someone endured?',
+    opening: 'What does connection mean to a species that can communicate across the planet, yet still experiences isolation?',
   },
   {
     id: 'E002',
     name: 'The Selfless Species',
-    opening: 'Your species sometimes risks its own safety for a stranger. Tell me about one time that choice mattered, and what made it worth the risk.',
+    opening: 'Why would a human risk their safety to help a stranger or another living creature?',
   },
   {
     id: 'E003',
     name: 'The Inconsistent Species',
-    opening: 'You can forecast distant threats, yet often choose what comforts you now. When has humanity accepted a cost today to protect a future it might never see?',
+    opening: 'If humans understand long-term risks, why do they sometimes prioritize immediate rewards?',
   },
 ];
 

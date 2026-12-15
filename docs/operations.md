@@ -26,7 +26,7 @@ After an approved deployment:
 | Symptom | Checks |
 | --- | --- |
 | GitHub run fails configuration check | Set all `main` environment or repository variables from Terraform outputs and region; configure the optional GitHub OIDC role. Check the run's first failed step. |
-| OIDC assume-role failure | Check the provider ARN and audience, exact repository/`main` environment subject format, applied trust policy, and role ARN. See [infrastructure](infrastructure.md). |
+| OIDC assume-role failure (`Not authorized to perform sts:AssumeRoleWithWebIdentity`) | Check the provider ARN, audience, role ARN, and exact repository/`main` environment subject. Existing roles may still trust the former branch subject; review and apply the targeted `module.github_deploy` Terraform update described in [GitHub deployment setup](../README.md#automatic-github-deployment). Do not weaken the trust with wildcards. |
 | CloudFront 502 or API unavailable | Check that the EC2 instance is running, VPC origin is deployed, security group and NAT routes are intact, the ECR image exists, and the systemd service started. |
 | Service retries or fails startup | Via Session Manager, inspect `/var/log/cloud-init-output.log`, `journalctl -u earth-api`, and the API CloudWatch log group. Check the URL parameter, image, secrets, network, and instance IAM permissions. Avoid copying secrets into logs or tickets. |
 | `/health` works but report returns 503 | Check DynamoDB table names, IAM access, region, and table availability. Health does not validate the repository. |
