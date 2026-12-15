@@ -38,17 +38,17 @@ test('experiment openings are direct questions without requesting examples or pa
     {
       sessionId: 'experiment-4',
       id: 'E001',
-      opening: 'What does connection mean to a species that can communicate across the planet, yet still experiences isolation?',
+      opening: 'What helps people feel connected to each other?',
     },
     {
       sessionId: 'experiment-0',
       id: 'E002',
-      opening: 'Why would a human risk their safety to help a stranger or another living creature?',
+      opening: 'Why do people help someone they do not know?',
     },
     {
       sessionId: 'experiment-5',
       id: 'E003',
-      opening: 'If humans understand long-term risks, why do they sometimes prioritize immediate rewards?',
+      opening: 'Why do people sometimes choose an easy reward now instead of a better result later?',
     },
   ];
 
@@ -82,6 +82,7 @@ test('setup selects an experiment and completed turns stream concise dialogue wi
   assert.equal(messages[2].last, true);
   assert.match(spokenText(messages[2].token), /concrete response/i);
   assert.match(modelInput?.systemPrompt ?? '', /VEX-9/);
+  assert.match(modelInput?.systemPrompt ?? '', /plain, everyday language/);
   assert.match(modelInput?.systemPrompt ?? '', /Current experiment: E00[1-3]/);
   assert.deepEqual(modelInput?.messages.map(({ role }) => role), ['user']);
   assert.equal(modelInput?.messages.at(-1)?.content, 'People help strangers.');
@@ -164,8 +165,8 @@ test('silence and model errors produce explicit safe voice responses', async () 
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'A claim.' }));
 
   const messages = parseSent(sent);
-  assert.match(spokenText(messages[0].token), /silence leaves my inquiry unanswered/i);
-  assert.match(spokenText(messages[1].token), /cannot answer just now/i);
+  assert.match(spokenText(messages[0].token), /did not catch that/i);
+  assert.match(spokenText(messages[1].token), /trouble replying right now/i);
   assert.equal(errors.length, 1);
   assert.doesNotMatch(messages[1].token, /provider detail/);
   session.close();
@@ -219,7 +220,7 @@ test('dialogue timeout aborts generation and returns a safe failure response', a
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'Please respond.' }));
 
   assert.equal(errors.length, 1);
-  assert.match(spokenText(parseSent(sent)[0].token), /cannot answer just now/i);
+  assert.match(spokenText(parseSent(sent)[0].token), /trouble replying right now/i);
   session.close();
 });
 
@@ -236,8 +237,8 @@ test('prolonged caller silence ends the trial after a spoken warning and goodbye
   await new Promise((resolve) => setTimeout(resolve, 75));
 
   const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string });
-  assert.ok(messages.some((message) => /channel has gone quiet, human/.test(message.token ?? '')));
-  assert.ok(messages.some((message) => /trial is concluded/.test(message.token ?? '')));
+  assert.ok(messages.some((message) => /have not heard from you/i.test(message.token ?? '')));
+  assert.ok(messages.some((message) => /thanks for talking with me/i.test(message.token ?? '')));
   assert.equal(messages.at(-1)?.type, 'end');
   session.close();
 });

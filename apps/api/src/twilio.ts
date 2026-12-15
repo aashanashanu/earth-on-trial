@@ -14,7 +14,7 @@ export function buildRelayTwiML(relayPath: string, callType: 'PSTN' | 'CLIENT'):
   });
   const relay = connect.conversationRelay({
     url: relayUrl,
-    welcomeGreeting: "Greetings, human. I am VEX-9, examiner for the Interstellar Tribunal. This fictional trial considers humanity's future; offer one reason or real example that could persuade me your species deserves to continue.",
+    welcomeGreeting: "Hi, I'm VEX-9. This is a friendly, fictional conversation about people and their future. I'll ask a simple question, and you can answer however you'd like.",
     ttsProvider: 'Amazon',
     voice: 'Matthew-Neural',
   });
