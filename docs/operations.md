@@ -34,7 +34,7 @@ After an approved deployment:
 | Browser token returns 403, 429, or 503 | Check the demo key, shared per-process rate limit, required Twilio credentials, and guard settings. Do not share the key in logs. |
 | Twilio webhook or relay is rejected | Check the exact public URL, webhook method and form content type, Twilio signature/auth token, and WSS route. |
 | Relay returns HTTP 500 with `socket.close is not a function` | Deploy an API version that registers the relay route after the WebSocket plugin, then verify the public WSS upgrade. |
-| No evidence or model error | Check a meaningful completed turn, Bedrock model access and region, evaluation/validation logs, and repository health. Invalid evaluator output intentionally produces no update. |
+| No evidence or model error | Check a meaningful completed turn, Bedrock model access and region, evaluation/validation logs, and repository health. A dialogue `ValidationException` saying the conversation must start with a user message means an outdated API is sending assistant-first history; deploy the current API. Invalid evaluator output intentionally produces no update. |
 
 CloudWatch application logs are configured for seven days; other AWS and Twilio logs or provider data have their own settings. Treat logs and diagnostic output as potentially sensitive.
 

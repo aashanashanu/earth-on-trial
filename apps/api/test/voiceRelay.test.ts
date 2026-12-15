@@ -83,8 +83,38 @@ test('setup selects an experiment and completed turns stream concise dialogue wi
   assert.match(spokenText(messages[2].token), /concrete response/i);
   assert.match(modelInput?.systemPrompt ?? '', /VEX-9/);
   assert.match(modelInput?.systemPrompt ?? '', /Current experiment: E00[1-3]/);
-  assert.deepEqual(modelInput?.messages.map(({ role }) => role), ['assistant', 'user']);
+  assert.deepEqual(modelInput?.messages.map(({ role }) => role), ['user']);
   assert.equal(modelInput?.messages.at(-1)?.content, 'People help strangers.');
+  session.close();
+});
+
+test('conversation history starts with a caller message after the history window is trimmed', async () => {
+  const { socket } = createSocket();
+  const inputs: Parameters<DialogueModel['streamResponse']>[0][] = [];
+  const session = createRelaySession({
+    socket,
+    model: {
+      async *streamResponse(input) {
+        inputs.push(input);
+        yield 'A considered response.';
+      },
+    },
+  });
+
+  await session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-history' }));
+  for (let turn = 0; turn < 6; turn++) {
+    await session.handle(JSON.stringify({
+      type: 'prompt',
+      voicePrompt: `Caller point ${turn}.`,
+    }));
+  }
+
+  assert.equal(inputs.length, 6);
+  for (const input of inputs) {
+    assert.equal(input.messages[0]?.role, 'user');
+    assert.equal(input.messages.at(-1)?.role, 'user');
+    assert.ok(input.messages.length <= 8);
+  }
   session.close();
 });
 

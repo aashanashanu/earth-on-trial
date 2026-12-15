@@ -72,7 +72,7 @@ const maxHistoryMessages = 8;
 const maxMessageCharacters = 1_200;
 const maxSpokenResponseCharacters = 1_200;
 const defaultDialogueTimeoutMs = 30_000;
-const silenceTimeoutMs = 20_000;
+const silenceTimeoutMs = 30_000;
 const goodbyeGraceMs = 4_000;
 
 function speechToken(token: string): string {
@@ -229,8 +229,10 @@ export function createRelaySession(options: {
       options.timeoutMs ?? defaultDialogueTimeoutMs,
     );
     const userMessage = prompt.slice(0, maxMessageCharacters);
+    const previousMessages = history.slice(-(maxHistoryMessages - 1));
+    if (previousMessages[0]?.role === 'assistant') previousMessages.shift();
     const requestHistory = [
-      ...history.slice(-(maxHistoryMessages - 1)),
+      ...previousMessages,
       { role: 'user' as const, content: userMessage },
     ];
     let response = '';
@@ -289,7 +291,6 @@ export function createRelaySession(options: {
         callSid = typeof message.callSid === 'string' ? message.callSid : '';
         experiment = selectExperiment(callSid || 'unknown-call');
         history = [];
-        remember({ role: 'assistant', content: experiment.opening });
         sendText(experiment.opening);
         if (callSid) {
           await notify(options.onCallStart, {
