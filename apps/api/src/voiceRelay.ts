@@ -73,7 +73,9 @@ const maxMessageCharacters = 1_200;
 const maxSpokenResponseCharacters = 1_200;
 const defaultDialogueTimeoutMs = 30_000;
 const silenceTimeoutMs = 30_000;
-const goodbyeGraceMs = 4_000;
+const goodbyeGraceMs = 8_000;
+const deadlineReserveMs = 15_000;
+const maxConversationTurns = 3;
 
 function speechToken(token: string): string {
   const escapedToken = token
@@ -100,7 +102,7 @@ export function selectExperiment(sessionId: string): Readonly<Experiment> {
 
 function buildSystemPrompt(experiment: Experiment): string {
   return [
-    'You are VEX-9, a curious alien having a friendly, fictional conversation about people and their future.',
+    "You are VEX-9, a curious alien evaluating humanity. Humanity is under review, and you are listening to understand the caller's perspective.",
     'Speak in plain, everyday language. Keep replies to one or two short sentences and ask only one simple question at a time.',
     "Listen to the caller and respond to what they actually said. Be warm, curious, and respectful; avoid jargon, abstract wording, and long explanations.",
     'Ask for an example only when it would help. Do not make up facts or assume what the caller thinks.',
@@ -129,6 +131,7 @@ export function createRelaySession(options: {
   timeoutMs?: number;
   silenceTimeoutMs?: number;
   goodbyeGraceMs?: number;
+  remainingCallMs?: (callSid: string) => number | undefined;
   onCallStart?: (event: RelayCallStartEvent) => Promise<void> | void;
   onCompletedTurn?: (event: RelayCompletedTurnEvent) => Promise<void> | void;
   onProcessingError?: (error: unknown) => void;
@@ -142,6 +145,10 @@ export function createRelaySession(options: {
   let consecutiveSilences = 0;
   let silenceStage = 0;
   let silenceTimer: NodeJS.Timeout | undefined;
+  let deadlineTimer: NodeJS.Timeout | undefined;
+  let callStart: Promise<void> = Promise.resolve();
+  let conversationTurns = 0;
+  let ending = false;
   let closed = false;
 
   function clearSilenceTimer(): void {
@@ -153,10 +160,23 @@ export function createRelaySession(options: {
     if (closed) return;
     closed = true;
     clearSilenceTimer();
+    if (deadlineTimer) clearTimeout(deadlineTimer);
     activeController?.abort();
     activeController = undefined;
     history = [];
     options.socket.send(JSON.stringify({ type: 'end' }));
+  }
+
+  function sayGoodbye(token = 'Thank you for sharing your thoughts. Humanity remains under review. Goodbye.'): void {
+    if (closed || ending) return;
+    ending = true;
+    clearSilenceTimer();
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    activeController?.abort();
+    activeController = undefined;
+    relayText(options.socket, { token, last: true, interruptible: false });
+    silenceTimer = setTimeout(endSession, options.goodbyeGraceMs ?? goodbyeGraceMs);
+    silenceTimer.unref();
   }
 
   function scheduleSilenceTimer(): void {
@@ -172,15 +192,7 @@ export function createRelaySession(options: {
       }
       if (silenceStage === 1) {
         silenceStage = 2;
-        relayText(options.socket, {
-          token: 'I will end the call now. Thanks for talking with me. Goodbye!',
-          last: true,
-        });
-        silenceTimer = setTimeout(() => {
-          silenceTimer = undefined;
-          endSession();
-        }, options.goodbyeGraceMs ?? goodbyeGraceMs);
-        silenceTimer.unref();
+        sayGoodbye('I will end the call now. Thanks for talking with me. Goodbye!');
         return;
       }
       endSession();
@@ -274,7 +286,7 @@ export function createRelaySession(options: {
 
   return {
     async handle(rawMessage: string): Promise<void> {
-      if (closed) return;
+      if (closed || ending) return;
       const message = parseMessage(rawMessage);
       if (!message || typeof message.type !== 'string') {
         relayText(options.socket, {
@@ -290,11 +302,17 @@ export function createRelaySession(options: {
         history = [];
         sendText(experiment.opening);
         if (callSid) {
-          await notify(options.onCallStart, {
+          const remaining = options.remainingCallMs?.(callSid);
+          if (remaining !== undefined) {
+            deadlineTimer = setTimeout(sayGoodbye, Math.max(0, remaining - deadlineReserveMs));
+            deadlineTimer.unref();
+          }
+          callStart = notify(options.onCallStart, {
             callSid,
             experimentId: experiment.id,
             startedAt: new Date().toISOString(),
           });
+          await callStart;
         }
         return;
       }
@@ -319,15 +337,19 @@ export function createRelaySession(options: {
           return;
         }
         consecutiveSilences = 0;
-        await answer(prompt);
-        if (callSid) {
-          await notify(options.onCompletedTurn, {
-            callSid,
-            experimentId: experiment.id,
-            turnIndex: currentTurnIndex,
-            callerTurn: prompt,
-          });
+        conversationTurns++;
+        const processing = callSid ? callStart.then(() => notify(options.onCompletedTurn, {
+          callSid,
+          experimentId: experiment.id,
+          turnIndex: currentTurnIndex,
+          callerTurn: prompt,
+        })) : Promise.resolve();
+        if (conversationTurns >= maxConversationTurns) {
+          sayGoodbye();
+        } else {
+          await answer(prompt);
         }
+        await processing;
         return;
       }
 
@@ -342,6 +364,7 @@ export function createRelaySession(options: {
     close(): void {
       closed = true;
       clearSilenceTimer();
+      if (deadlineTimer) clearTimeout(deadlineTimer);
       activeController?.abort();
       activeController = undefined;
       history = [];

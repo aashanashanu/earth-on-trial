@@ -14,7 +14,7 @@ export function buildRelayTwiML(relayPath: string, callType: 'PSTN' | 'CLIENT'):
   });
   const relay = connect.conversationRelay({
     url: relayUrl,
-    welcomeGreeting: "Hi, I'm VEX-9. This is a friendly, fictional conversation about people and their future. I'll ask a simple question, and you can answer however you'd like.",
+    welcomeGreeting: "Hi, I'm VEX-9. Humanity is under review, and I want to understand your species. I'll ask a simple question. Please share what you think.",
     ttsProvider: 'Amazon',
     voice: 'Matthew-Neural',
   });

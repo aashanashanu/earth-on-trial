@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import twilio from 'twilio';
 import { buildApp } from '../src/app.js';
 import type { CallControl } from '../src/callGuard.js';
+import { InMemoryReportRepository, type EvidenceCommitInput } from '../src/reportRepository.js';
 
 const baseUrl = 'https://example.test';
 const authToken = 'test-auth-token';
@@ -61,6 +62,55 @@ test('relay upgrades signed WebSocket requests and rejects unsigned connections'
   assert.equal(http.statusCode, 404);
 });
 
+test('relay caller turns reach the shared dashboard report', { timeout: 5_000 }, async (t) => {
+  let committed!: () => void;
+  const committedPromise = new Promise<void>((resolve) => { committed = resolve; });
+  class TestRepository extends InMemoryReportRepository {
+    override async commitEvidence(input: EvidenceCommitInput) {
+      const result = await super.commitEvidence(input);
+      committed();
+      return result;
+    }
+  }
+  const repository = new TestRepository();
+  const app = buildApp({
+    callControl,
+    reportRepository: repository,
+    dialogueModel: { async *streamResponse() { yield 'Thank you for sharing.'; } },
+    evidenceEvaluator: {
+      async evaluate({ experimentId, callerTurn }) {
+        return {
+          experimentId,
+          category: experimentId === 'E001' ? 'EMPATHY' : experimentId === 'E002' ? 'COOPERATION' : 'LONG_TERM_REASONING',
+          callerArgument: callerTurn,
+          argumentQuality: 0.6,
+          supportingReason: 'The caller gave a reason.',
+          alienCounterargument: 'People do not always act this way.',
+          anomalyDetected: false,
+          anomalyExplanation: '',
+          evaluatorAssumptionChallenged: '',
+          confidenceInAssessment: 0.75,
+        };
+      },
+    },
+  });
+  t.after(() => app.close());
+  await app.ready();
+  const signature = twilio.getExpectedTwilioSignature(authToken, 'wss://example.test/voice/relay', {});
+  const socket = await app.injectWS('/voice/relay', { headers: { 'x-twilio-signature': signature } });
+  t.after(() => socket.terminate());
+  socket.send(JSON.stringify({ type: 'setup', callSid: `CA${'a'.repeat(32)}` }));
+  socket.send(JSON.stringify({ type: 'prompt', voicePrompt: 'People help others because they care.' }));
+  await committedPromise;
+
+  const response = await app.inject({ method: 'GET', url: '/api/report' });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().report.totalCalls, 1);
+  assert.equal(response.json().report.totalEvidence, 1);
+  assert.equal(response.json().evidence[0].callerArgument, 'People help others because they care.');
+  assert.equal(response.json().report.latestExperimentId, response.json().evidence[0].experimentId);
+});
+
 test('Twilio webhooks verify all form parameters, including repeated values', async (t) => {
   const app = buildApp({ callControl });
   t.after(() => app.close());
@@ -92,7 +142,8 @@ test('Twilio webhooks verify all form parameters, including repeated values', as
     assert.equal(response.statusCode, status);
     if (path.startsWith('/voice/inbound')) {
       assert.match(response.body, /<ConversationRelay/);
-      assert.match(response.body, /friendly, fictional conversation/);
+      assert.match(response.body, /Humanity is under review/);
+      assert.doesNotMatch(response.body, /friendly, fictional conversation/);
       assert.match(response.body, /simple question/);
     } else assert.match(response.body, /<Hangup/);
 

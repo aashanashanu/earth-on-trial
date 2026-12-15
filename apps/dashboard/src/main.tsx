@@ -101,9 +101,9 @@ function verdictLabel(verdict: Verdict): string {
   }
 }
 
-function BrowserCall() {
+function BrowserCall(props: { onCallEnd: () => void }) {
   const [status, setStatus] = React.useState<'idle' | 'connecting' | 'active' | 'ended' | 'error'>('idle');
-  const [message, setMessage] = React.useState('Live browser calls need Twilio configuration.');
+  const [message, setMessage] = React.useState('Share your perspective with VEX-9.');
   const [volume, setVolume] = React.useState(80);
   const callRef = React.useRef<{ disconnect: () => void } | null>(null);
   const deviceRef = React.useRef<{ destroy: () => void } | null>(null);
@@ -151,7 +151,7 @@ function BrowserCall() {
       if (tokenResponse.status === 429) {
         throw new Error('Too many call attempts. Please wait a minute and try again.');
       }
-      if (!tokenResponse.ok) throw new Error('Browser calling is not configured.');
+      if (!tokenResponse.ok) throw new Error('Calling is currently unavailable. Please try again later.');
       await connectWithToken(await readCallToken(tokenResponse));
     } catch (error) {
       disposeVoice();
@@ -187,6 +187,7 @@ function BrowserCall() {
       disposeVoice();
       setStatus('ended');
       setMessage('The trial channel has ended.');
+      props.onCallEnd();
     });
   }
 
@@ -255,7 +256,6 @@ function ConfidenceCard(props: { label: string; value: number | null; marker: st
           />
         )}
       </div>
-      <p className="muted">Fictional narrative indicator</p>
     </article>
   );
 }
@@ -271,7 +271,7 @@ function EvidenceCard(props: { evidence: Evidence | null; loading: boolean; unav
             ? 'Waiting for the report service.'
             : props.unavailable
               ? 'The report service could not be reached.'
-              : 'Completed, meaningful trial turns will appear here after validation.'}
+              : 'Testimony will appear here as the trial unfolds.'}
         </p>
       </article>
     );
@@ -312,11 +312,13 @@ function EvidenceCard(props: { evidence: Evidence | null; loading: boolean; unav
 function HumanityReport() {
   const [report, setReport] = React.useState<DashboardState | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [stale, setStale] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [lastSuccessfulFetch, setLastSuccessfulFetch] = React.useState<string | null>(null);
+  const requestId = React.useRef(0);
+  const lastCompletedRequest = React.useRef(0);
 
   const refresh = React.useCallback(async () => {
+    const currentRequest = ++requestId.current;
     try {
       const response = await fetch('/api/report', { cache: 'no-store' });
       if (!response.ok) throw new Error('Report service is unavailable.');
@@ -324,22 +326,27 @@ function HumanityReport() {
       if (!isReport(payload)) {
         throw new Error('Report service returned an invalid response.');
       }
+      if (currentRequest < lastCompletedRequest.current) return;
+      lastCompletedRequest.current = currentRequest;
       setReport(payload);
       setError(null);
-      setStale(false);
       setLastSuccessfulFetch(new Date().toISOString());
     } catch (reason) {
+      if (currentRequest < lastCompletedRequest.current) return;
+      lastCompletedRequest.current = currentRequest;
       setError(reason instanceof Error ? reason.message : 'Report service is unavailable.');
-      setStale(report !== null);
     } finally {
-      setLoading(false);
+      if (currentRequest === lastCompletedRequest.current) setLoading(false);
     }
-  }, [report]);
+  }, []);
 
   React.useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => { void refresh(); }, 30_000);
-    return () => window.clearInterval(interval);
+    const interval = window.setInterval(() => { void refresh(); }, 10_000);
+    return () => {
+      window.clearInterval(interval);
+      lastCompletedRequest.current = ++requestId.current;
+    };
   }, [refresh]);
 
   const snapshot = report?.report;
@@ -381,7 +388,7 @@ function HumanityReport() {
           </div>
         </header>
 
-        {stale && (
+        {error && report && (
           <div className="notice stale-notice" role="status">
             Connection lost. Showing the last successful report snapshot from {formatTime(lastSuccessfulFetch)}.
           </div>
@@ -394,11 +401,8 @@ function HumanityReport() {
         )}
         {storageMode === 'memory' && (
           <div className="notice memory-notice" role="status">
-            Local memory mode. Data is temporary and clears when the API restarts; configure DynamoDB for shared persistence.
+            Trial records are temporary and will be cleared when the service restarts.
           </div>
-        )}
-        {error && report && !stale && (
-          <div className="notice stale-notice" role="status">{error}</div>
         )}
 
         <section className="hero" aria-labelledby="hero-title">
@@ -408,7 +412,7 @@ function HumanityReport() {
             <blockquote className="hero-quote">
               “My conclusion remains incomplete. Your species continues to produce contradictory evidence.”
             </blockquote>
-            <BrowserCall />
+            <BrowserCall onCallEnd={() => { void refresh(); }} />
             <p className="hero-caption"><span aria-hidden="true">◷</span> A completed conversation can add validated evidence to the shared report.</p>
           </div>
           <div className="hero-art" aria-hidden="true">
@@ -454,9 +458,11 @@ function HumanityReport() {
             </div>
             <div className="experiment-visual" aria-hidden="true"><span>01</span><i>HUMANITY / TRIAL</i></div>
             <p className="experiment-detail">
-              {snapshot?.latestEvidence
+              {snapshot?.latestEvidence && snapshot.latestEvidence.experimentId === snapshot.latestExperimentId
                 ? snapshot.latestEvidence.category.replaceAll('_', ' ')
-                : 'The first evidence-backed experiment will appear here.'}
+                : snapshot?.latestExperimentId
+                  ? 'Awaiting testimony for this experiment.'
+                  : 'The first experiment will appear here.'}
             </p>
             <a className="panel-link" href="#evidence">Explore trial record <span aria-hidden="true">→</span></a>
           </article>
@@ -479,7 +485,7 @@ function HumanityReport() {
             </div>
             {loading && !report && <p className="timeline-message">Establishing report link...</p>}
             {!loading && report && evidence.length === 0 && (
-              <p className="timeline-message">No evidence has been committed. The initial indicators remain fictional baseline values.</p>
+              <p className="timeline-message">No testimony has been recorded yet. Be the first to share your perspective.</p>
             )}
             {report && evidence.length > 0 && (
               <ol className="timeline">
@@ -518,7 +524,7 @@ function HumanityReport() {
           <span className="note-trace" aria-hidden="true">〰</span>
         </section>
         <footer className="footer-note">
-          Fictional narrative indicators. Evidence is anonymized and expires after 30 days when DynamoDB persistence is configured.
+          A science-fiction experience. Trial summaries are retained for up to 30 days.
           <span>Last refresh: {formatTime(lastSuccessfulFetch)}.</span>
         </footer>
       </main>

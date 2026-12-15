@@ -299,6 +299,7 @@ export function buildApp(options: {
       const relaySession = createRelaySession({
         socket: socket as unknown as RelaySocket,
         model: dialogueModel,
+        remainingCallMs: (callSid) => guard?.remainingMs(callSid),
         onCallStart: async (event) => {
           await reportRepository.recordCallStart({
             callId: hashCallId(event.callSid),

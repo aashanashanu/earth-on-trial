@@ -89,11 +89,14 @@ test('setup selects an experiment and completed turns stream concise dialogue wi
   session.close();
 });
 
-test('conversation history starts with a caller message after the history window is trimmed', async () => {
-  const { socket } = createSocket();
+test('conversation ends after three caller turns and still processes the final turn', async () => {
+  const { socket, sent } = createSocket();
   const inputs: Parameters<DialogueModel['streamResponse']>[0][] = [];
+  const turns: number[] = [];
   const session = createRelaySession({
     socket,
+    goodbyeGraceMs: 5,
+    onCompletedTurn: ({ turnIndex }) => { turns.push(turnIndex); },
     model: {
       async *streamResponse(input) {
         inputs.push(input);
@@ -103,19 +106,69 @@ test('conversation history starts with a caller message after the history window
   });
 
   await session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-history' }));
-  for (let turn = 0; turn < 6; turn++) {
+  for (let turn = 0; turn < 4; turn++) {
     await session.handle(JSON.stringify({
       type: 'prompt',
       voicePrompt: `Caller point ${turn}.`,
     }));
   }
 
-  assert.equal(inputs.length, 6);
+  assert.equal(inputs.length, 2);
   for (const input of inputs) {
     assert.equal(input.messages[0]?.role, 'user');
     assert.equal(input.messages.at(-1)?.role, 'user');
     assert.ok(input.messages.length <= 8);
   }
+  assert.deepEqual(turns, [0, 1, 2]);
+  const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string; interruptible?: boolean });
+  assert.match(messages.at(-1)?.token ?? '', /humanity remains under review.*goodbye/i);
+  assert.equal(messages.at(-1)?.interruptible, false);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(JSON.parse(sent.at(-1)!).type, 'end');
+  session.close();
+});
+
+test('closing starts before the call guard deadline, even during dialogue', async () => {
+  const { socket, sent } = createSocket();
+  const session = createRelaySession({
+    socket,
+    remainingCallMs: () => 15_010,
+    goodbyeGraceMs: 5,
+    model: {
+      async *streamResponse({ signal }) {
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      },
+    },
+  });
+  await session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-deadline' }));
+  const response = session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'A thoughtful answer.' }));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await response;
+  const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string });
+  assert.match(messages.at(-2)?.token ?? '', /goodbye/i);
+  assert.equal(messages.at(-1)?.type, 'end');
+  session.close();
+});
+
+test('evidence processing waits for call setup without delaying dialogue', async () => {
+  const { socket, sent } = createSocket();
+  let finishSetup!: () => void;
+  const setupPending = new Promise<void>((resolve) => { finishSetup = resolve; });
+  let processed = false;
+  const session = createRelaySession({
+    socket,
+    model: { async *streamResponse() { yield 'Thank you for your answer.'; } },
+    onCallStart: () => setupPending,
+    onCompletedTurn: () => { processed = true; },
+  });
+  const setup = session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-pending' }));
+  const response = session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'People help one another.' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(processed, false);
+  assert.match(sent.at(-1) ?? '', /Thank you for your answer/);
+  finishSetup();
+  await Promise.all([setup, response]);
+  assert.equal(processed, true);
   session.close();
 });
 

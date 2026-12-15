@@ -62,6 +62,11 @@ export class CallGuard {
     this.grants.set(identity, { expiresAt });
   }
 
+  remainingMs(callSid: string): number | undefined {
+    const call = this.active.get(callSid);
+    return call ? Math.max(0, call.deadline - Date.now()) : undefined;
+  }
+
   admit(callSid: string, channel: 'phone' | 'browser', identity?: string, source?: string): boolean {
     this.prune();
     const existing = this.active.get(callSid);
