@@ -42,6 +42,38 @@ test('evaluator output validates experiment, category, text, and numeric bounds'
   );
 });
 
+test('JSON code fences are accepted without relaxing evidence validation', () => {
+  const fenced = (value: unknown) => `\`\`\`json\n${JSON.stringify(value)}\n\`\`\``;
+  assert.deepEqual(parseEvidenceEvaluation(fenced(validEvaluation), 'E002'), validEvaluation);
+  assert.throws(() => parseEvidenceEvaluation(fenced({
+    ...validEvaluation,
+    anomalyDetected: false,
+    anomalyExplanation: '',
+    evaluatorAssumptionChallenged: false,
+  }), 'E002'), /evaluatorAssumptionChallenged must be a string/);
+  assert.throws(() => parseEvidenceEvaluation(`${fenced(validEvaluation)} extra`, 'E002'), EvidenceValidationError);
+});
+
+test('repair explains invalid anomaly field types returned by the model', async () => {
+  const prompts: string[] = [];
+  const evaluator = createEvidenceEvaluator({
+    async generate({ prompt }) {
+      prompts.push(prompt);
+      const result = prompts.length === 1
+        ? { ...validEvaluation, anomalyDetected: false, anomalyExplanation: '', evaluatorAssumptionChallenged: false }
+        : { ...validEvaluation, anomalyDetected: false, anomalyExplanation: '', evaluatorAssumptionChallenged: '' };
+      return `\`\`\`json\n${JSON.stringify(result)}\n\`\`\``;
+    },
+  });
+  const result = await evaluator.evaluate({
+    experimentId: 'E002',
+    callerTurn: 'People help strangers because they care about others.',
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.anomalyDetected, false);
+  assert.match(prompts[1], /evaluatorAssumptionChallenged must be a string/);
+});
+
 test('invalid evaluator output receives one constrained repair attempt', async () => {
   const prompts: string[] = [];
   const evaluator = createEvidenceEvaluator({

@@ -89,13 +89,13 @@ test('setup selects an experiment and completed turns stream concise dialogue wi
   session.close();
 });
 
-test('conversation ends after three caller turns and still processes the final turn', async () => {
+test('conversation continues to follow up beyond three caller turns', async () => {
   const { socket, sent } = createSocket();
   const inputs: Parameters<DialogueModel['streamResponse']>[0][] = [];
   const turns: number[] = [];
   const session = createRelaySession({
     socket,
-    goodbyeGraceMs: 5,
+    remainingCallMs: () => 30_000,
     onCompletedTurn: ({ turnIndex }) => { turns.push(turnIndex); },
     model: {
       async *streamResponse(input) {
@@ -106,20 +106,42 @@ test('conversation ends after three caller turns and still processes the final t
   });
 
   await session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-history' }));
-  for (let turn = 0; turn < 4; turn++) {
+  for (let turn = 0; turn < 6; turn++) {
     await session.handle(JSON.stringify({
       type: 'prompt',
       voicePrompt: `Caller point ${turn}.`,
     }));
   }
 
-  assert.equal(inputs.length, 2);
+  assert.equal(inputs.length, 6);
   for (const input of inputs) {
     assert.equal(input.messages[0]?.role, 'user');
     assert.equal(input.messages.at(-1)?.role, 'user');
     assert.ok(input.messages.length <= 8);
   }
-  assert.deepEqual(turns, [0, 1, 2]);
+  assert.deepEqual(turns, [0, 1, 2, 3, 4, 5]);
+  const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string; interruptible?: boolean });
+  assert.equal(messages.some((message) => message.type === 'end' || /goodbye/i.test(message.token ?? '')), false);
+  session.close();
+});
+
+test('wrap-up waits for the caller to finish and processes the final answer', async () => {
+  const { socket, sent } = createSocket();
+  const turns: string[] = [];
+  const session = createRelaySession({
+    socket,
+    remainingCallMs: () => 17_010,
+    goodbyeGraceMs: 5,
+    model: { async *streamResponse() { yield 'What else do you think?'; } },
+    onCompletedTurn: ({ callerTurn }) => { turns.push(callerTurn); },
+  });
+  await session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-wrap' }));
+  await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'We help each other.', last: true }));
+  await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'I think', last: false }));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.doesNotMatch(sent.join(' '), /goodbye/i);
+  await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'I think people can change.', last: true }));
+  assert.deepEqual(turns, ['We help each other.', 'I think people can change.']);
   const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string; interruptible?: boolean });
   assert.match(messages.at(-1)?.token ?? '', /humanity remains under review.*goodbye/i);
   assert.equal(messages.at(-1)?.interruptible, false);
@@ -128,11 +150,28 @@ test('conversation ends after three caller turns and still processes the final t
   session.close();
 });
 
+test('partial speech resets the silence timer without generating a response', async () => {
+  const { socket, sent } = createSocket();
+  const session = createRelaySession({
+    socket,
+    silenceTimeoutMs: 40,
+    model: { async *streamResponse() { yield 'A response.'; } },
+  });
+  await session.handle(JSON.stringify({ type: 'setup', callSid: 'CA-partial' }));
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'Still speaking', last: false }));
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(sent.length, 1);
+  await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'Still speaking here.', last: true }));
+  assert.match(sent.at(-1) ?? '', /A response/);
+  session.close();
+});
+
 test('closing starts before the call guard deadline, even during dialogue', async () => {
   const { socket, sent } = createSocket();
   const session = createRelaySession({
     socket,
-    remainingCallMs: () => 15_010,
+    remainingCallMs: () => 12_010,
     goodbyeGraceMs: 5,
     model: {
       async *streamResponse({ signal }) {

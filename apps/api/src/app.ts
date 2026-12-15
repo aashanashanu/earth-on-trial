@@ -8,7 +8,7 @@ import { parse } from 'node:querystring';
 import { createBedrockDialogueModel } from './bedrockDialogue.js';
 import { createBedrockEvidenceModel } from './bedrockEvidenceModel.js';
 import { CallGuard, createTwilioCallControl, type CallControl } from './callGuard.js';
-import { createEvidenceEvaluator, type EvidenceEvaluator } from './evidence.js';
+import { createEvidenceEvaluator, EvidenceValidationError, type EvidenceEvaluator } from './evidence.js';
 import { createEvidenceProcessor } from './evidenceService.js';
 import { buildHangupTwiML, buildRelayTwiML, validateTwilioRequest } from './twilio.js';
 import {
@@ -318,6 +318,7 @@ export function buildApp(options: {
         },
         onProcessingError: (error) => app.log.error({
           errorType: error instanceof Error ? error.name : 'UnknownError',
+          validationReason: error instanceof EvidenceValidationError ? error.message : undefined,
         }, 'Evidence processing or persistence failed'),
         onError: (error) => app.log.error({
           errorType: error instanceof Error ? error.name : 'UnknownError',

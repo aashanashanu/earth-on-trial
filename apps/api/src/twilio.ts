@@ -17,6 +17,9 @@ export function buildRelayTwiML(relayPath: string, callType: 'PSTN' | 'CLIENT'):
     welcomeGreeting: "Hi, I'm VEX-9. Humanity is under review, and I want to understand your species. I'll ask a simple question. Please share what you think.",
     ttsProvider: 'Amazon',
     voice: 'Matthew-Neural',
+    turnDetection: true,
+    turnMinSilence: '1200',
+    partialPrompts: true,
   });
   relay.parameter({ name: 'callType', value: callType });
 

@@ -74,8 +74,8 @@ const maxSpokenResponseCharacters = 1_200;
 const defaultDialogueTimeoutMs = 30_000;
 const silenceTimeoutMs = 30_000;
 const goodbyeGraceMs = 8_000;
-const deadlineReserveMs = 15_000;
-const maxConversationTurns = 3;
+const wrapUpWindowMs = 45_000;
+const deadlineReserveMs = 12_000;
 
 function speechToken(token: string): string {
   const escapedToken = token
@@ -145,9 +145,10 @@ export function createRelaySession(options: {
   let consecutiveSilences = 0;
   let silenceStage = 0;
   let silenceTimer: NodeJS.Timeout | undefined;
+  let wrapUpTimer: NodeJS.Timeout | undefined;
   let deadlineTimer: NodeJS.Timeout | undefined;
   let callStart: Promise<void> = Promise.resolve();
-  let conversationTurns = 0;
+  let wrapUpRequested = false;
   let ending = false;
   let closed = false;
 
@@ -160,6 +161,7 @@ export function createRelaySession(options: {
     if (closed) return;
     closed = true;
     clearSilenceTimer();
+    if (wrapUpTimer) clearTimeout(wrapUpTimer);
     if (deadlineTimer) clearTimeout(deadlineTimer);
     activeController?.abort();
     activeController = undefined;
@@ -171,6 +173,7 @@ export function createRelaySession(options: {
     if (closed || ending) return;
     ending = true;
     clearSilenceTimer();
+    if (wrapUpTimer) clearTimeout(wrapUpTimer);
     if (deadlineTimer) clearTimeout(deadlineTimer);
     activeController?.abort();
     activeController = undefined;
@@ -304,6 +307,13 @@ export function createRelaySession(options: {
         if (callSid) {
           const remaining = options.remainingCallMs?.(callSid);
           if (remaining !== undefined) {
+            const wrapUpWindow = Math.min(wrapUpWindowMs, Math.max(deadlineReserveMs + 5_000, remaining / 4));
+            if (remaining <= wrapUpWindow) {
+              wrapUpRequested = true;
+            } else {
+              wrapUpTimer = setTimeout(() => { wrapUpRequested = true; }, remaining - wrapUpWindow);
+              wrapUpTimer.unref();
+            }
             deadlineTimer = setTimeout(sayGoodbye, Math.max(0, remaining - deadlineReserveMs));
             deadlineTimer.unref();
           }
@@ -327,7 +337,13 @@ export function createRelaySession(options: {
         return;
       }
 
-      if (message.type === 'prompt' && message.last !== false) {
+      if (message.type === 'prompt' && message.last === false) {
+        silenceStage = 0;
+        scheduleSilenceTimer();
+        return;
+      }
+
+      if (message.type === 'prompt') {
         clearSilenceTimer();
         silenceStage = 0;
         const currentTurnIndex = turnIndex++;
@@ -337,14 +353,13 @@ export function createRelaySession(options: {
           return;
         }
         consecutiveSilences = 0;
-        conversationTurns++;
         const processing = callSid ? callStart.then(() => notify(options.onCompletedTurn, {
           callSid,
           experimentId: experiment.id,
           turnIndex: currentTurnIndex,
           callerTurn: prompt,
         })) : Promise.resolve();
-        if (conversationTurns >= maxConversationTurns) {
+        if (wrapUpRequested) {
           sayGoodbye();
         } else {
           await answer(prompt);
@@ -364,6 +379,7 @@ export function createRelaySession(options: {
     close(): void {
       closed = true;
       clearSilenceTimer();
+      if (wrapUpTimer) clearTimeout(wrapUpTimer);
       if (deadlineTimer) clearTimeout(deadlineTimer);
       activeController?.abort();
       activeController = undefined;
