@@ -40,7 +40,7 @@ Sources: [evidence.ts](../apps/api/src/evidence.ts), [evidenceService.ts](../app
 
 ## Fictional scoring
 
-Initial humanity confidence is 42, evaluator confidence is 91, and the verdict is `UNDER_REVIEW`. Humanity changes by symmetric rounding of `3 * argumentQuality`; evaluator confidence changes by symmetric rounding of `-3 * confidenceInAssessment` only for an anomaly. Each actual change is at most three points, and scores are bounded to 0–100.
+Initial humanity confidence is 10, evaluator confidence is 91, and the verdict is `UNDER_REVIEW`. Humanity changes by symmetric rounding of `3 * argumentQuality`; evaluator confidence changes by symmetric rounding of `-3 * confidenceInAssessment` only for an anomaly. Each actual change is at most three points, and scores are bounded to 0–100.
 
 Humanity confidence of at least 70 yields `HUMANITY_PRESERVED`; confidence of at most 20 combined with evaluator confidence of at least 80 yields `EXTINCTION_RECOMMENDED`; otherwise the verdict is `UNDER_REVIEW`. These are narrative indicators, not factual assessments of humanity.
 

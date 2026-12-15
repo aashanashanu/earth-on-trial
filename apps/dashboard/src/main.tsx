@@ -84,6 +84,22 @@ function isEvidence(value: unknown): value is Evidence {
     && typeof value.createdAt === 'string';
 }
 
+const evidencePageSize = 10;
+
+interface EvidencePageState {
+  evidence: Evidence[];
+  total: number;
+  hasMore: boolean;
+}
+
+function isEvidencePage(value: unknown): value is EvidencePageState {
+  return isRecord(value)
+    && Array.isArray(value.evidence)
+    && value.evidence.every(isEvidence)
+    && typeof value.total === 'number'
+    && typeof value.hasMore === 'boolean';
+}
+
 function formatTime(value: string | null): string {
   if (!value) return 'No committed activity';
   const date = new Date(value);
@@ -314,21 +330,35 @@ function HumanityReport() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [lastSuccessfulFetch, setLastSuccessfulFetch] = React.useState<string | null>(null);
+  const [page, setPage] = React.useState(0);
+  const [pageData, setPageData] = React.useState<EvidencePageState | null>(null);
+  const pageRef = React.useRef(0);
   const requestId = React.useRef(0);
   const lastCompletedRequest = React.useRef(0);
 
   const refresh = React.useCallback(async () => {
     const currentRequest = ++requestId.current;
     try {
-      const response = await fetch('/api/report', { cache: 'no-store' });
-      if (!response.ok) throw new Error('Report service is unavailable.');
+      const offset = pageRef.current * evidencePageSize;
+      const [response, pageResponse] = await Promise.all([
+        fetch('/api/report', { cache: 'no-store' }),
+        fetch(`/api/report/evidence?limit=${evidencePageSize}&offset=${offset}`, { cache: 'no-store' }),
+      ]);
+      if (!response.ok || !pageResponse.ok) throw new Error('Report service is unavailable.');
       const payload: unknown = await response.json();
-      if (!isReport(payload)) {
+      const pagePayload: unknown = await pageResponse.json();
+      if (!isReport(payload) || !isEvidencePage(pagePayload)) {
         throw new Error('Report service returned an invalid response.');
       }
       if (currentRequest < lastCompletedRequest.current) return;
       lastCompletedRequest.current = currentRequest;
+      const lastPage = Math.max(0, Math.ceil(pagePayload.total / evidencePageSize) - 1);
+      if (pageRef.current > lastPage) {
+        pageRef.current = lastPage;
+        setPage(lastPage);
+      }
       setReport(payload);
+      setPageData(pagePayload);
       setError(null);
       setLastSuccessfulFetch(new Date().toISOString());
     } catch (reason) {
@@ -350,7 +380,14 @@ function HumanityReport() {
   }, [refresh]);
 
   const snapshot = report?.report;
-  const evidence = report?.evidence ?? [];
+  const evidence = pageData?.evidence ?? [];
+  const totalPages = Math.max(1, Math.ceil((pageData?.total ?? 0) / evidencePageSize));
+
+  function goToPage(next: number): void {
+    pageRef.current = next;
+    setPage(next);
+    void refresh();
+  }
   const storageMode = report?.storageMode;
 
   return (
@@ -490,7 +527,7 @@ function HumanityReport() {
             {report && evidence.length > 0 && (
               <ol className="timeline">
                 {evidence.map((entry, index) => (
-                  <li className="timeline-entry" key={`${entry.createdAt}-${entry.experimentId}-${index}`}>
+                  <li className="timeline-entry" key={`${page}-${entry.createdAt}-${index}`}>
                     <span className="timeline-node" aria-hidden="true" />
                     <article className="timeline-card">
                       <div className="timeline-meta">
@@ -510,6 +547,13 @@ function HumanityReport() {
                   </li>
                 ))}
               </ol>
+            )}
+            {report && totalPages > 1 && (
+              <nav className="pagination" aria-label="Trial record pages">
+                <button type="button" className="refresh-button" disabled={page === 0} onClick={() => goToPage(page - 1)}>← Newer</button>
+                <span>Page {page + 1} of {totalPages}</span>
+                <button type="button" className="refresh-button" disabled={!pageData?.hasMore} onClick={() => goToPage(page + 1)}>Older →</button>
+              </nav>
             )}
             {error && !report && <p className="timeline-message error-copy">{error}</p>}
           </section>

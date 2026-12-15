@@ -83,6 +83,11 @@ export interface ReportSnapshot extends BeliefState {
   latestNote: string | null;
 }
 
+export interface EvidencePage {
+  evidence: EvidenceView[];
+  total: number;
+}
+
 export interface DashboardData {
   report: ReportSnapshot;
   evidence: EvidenceView[];
@@ -111,7 +116,7 @@ export interface ReportRepository {
   getCallSummary(callId: string): Promise<CallSummaryView>;
   getReport(): Promise<ReportSnapshot>;
   getDashboardData(limit: number): Promise<DashboardData>;
-  listEvidence(limit: number): Promise<EvidenceView[]>;
+  listEvidence(limit: number, offset?: number): Promise<EvidencePage>;
   commitEvidence(input: EvidenceCommitInput): Promise<EvidenceCommitResult>;
 }
 
@@ -326,11 +331,11 @@ export class InMemoryReportRepository implements ReportRepository {
     };
   }
 
-  async listEvidence(limit: number): Promise<EvidenceView[]> {
+  async listEvidence(limit: number, offset = 0): Promise<EvidencePage> {
     const now = this.clock();
     const sorted = replayEvidence([...this.evidence.values()], now)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-    return sorted.slice(0, limit).map(toEvidenceView);
+    return { total: sorted.length, evidence: sorted.slice(offset, offset + limit).map(toEvidenceView) };
   }
 
   commitEvidence(input: EvidenceCommitInput): Promise<EvidenceCommitResult> {
@@ -525,11 +530,11 @@ export class DynamoReportRepository implements ReportRepository {
     return { report: loaded.report, evidence };
   }
 
-  async listEvidence(limit: number): Promise<EvidenceView[]> {
+  async listEvidence(limit: number, offset = 0): Promise<EvidencePage> {
     const loaded = await this.load();
     const sorted = replayEvidence(loaded.evidence, this.clock())
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-    return sorted.slice(0, limit).map(toEvidenceView);
+    return { total: sorted.length, evidence: sorted.slice(offset, offset + limit).map(toEvidenceView) };
   }
 
   async commitEvidence(input: EvidenceCommitInput): Promise<EvidenceCommitResult> {

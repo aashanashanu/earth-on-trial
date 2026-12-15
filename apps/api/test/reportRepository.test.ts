@@ -41,10 +41,10 @@ test('evidence commits are idempotent and preserve an audit trail', async () => 
   assert.equal(duplicate.duplicate, true);
   assert.equal(report.totalCalls, 1);
   assert.equal(report.totalEvidence, 1);
-  assert.equal(report.humanityConfidence, 44);
+  assert.equal(report.humanityConfidence, 12);
   assert.equal(report.evaluatorConfidence, 89);
-  assert.equal(first.evidence.humanityBefore, 42);
-  assert.equal(first.evidence.humanityAfter, 44);
+  assert.equal(first.evidence.humanityBefore, 10);
+  assert.equal(first.evidence.humanityAfter, 12);
   assert.equal(report.latestEvidence?.callerArgument.includes('555-123-4567'), false);
   assert.equal(report.latestEvidence?.callerArgument.includes('test@example.com'), false);
 });
@@ -71,7 +71,7 @@ test('concurrent in-memory commits serialize without losing score updates', asyn
   const report = await repository.getReport();
 
   assert.equal(report.totalEvidence, 2);
-  assert.equal(report.humanityConfidence, 41);
+  assert.equal(report.humanityConfidence, 9);
 });
 
 test('expired call and evidence records disappear and report returns to fictional baseline', async () => {
@@ -88,9 +88,9 @@ test('expired call and evidence records disappear and report returns to fictiona
   const report = await repository.getReport();
   assert.equal(report.totalCalls, 0);
   assert.equal(report.totalEvidence, 0);
-  assert.equal(report.humanityConfidence, 42);
+  assert.equal(report.humanityConfidence, 10);
   assert.equal(report.evaluatorConfidence, 91);
-  assert.equal(await repository.listEvidence(20).then((items) => items.length), 0);
+  assert.equal(await repository.listEvidence(20).then((page) => page.evidence.length), 0);
 });
 
 test('report is reconstructed from only evidence that remains within retention', async () => {
@@ -112,9 +112,27 @@ test('report is reconstructed from only evidence that remains within retention',
   now = Date.parse('2026-02-01T00:00:00.000Z');
 
   const report = await repository.getReport();
-  const evidence = await repository.listEvidence(20);
+  const { evidence, total } = await repository.listEvidence(20);
+  assert.equal(total, 1);
   assert.equal(report.totalEvidence, 1);
-  assert.equal(report.humanityConfidence, 43);
+  assert.equal(report.humanityConfidence, 11);
   assert.equal(evidence.length, 1);
   assert.equal(evidence[0].humanityDelta, 1);
+});
+
+test('listEvidence pages newest-first with offset and reports the total', async () => {
+  const repository = new InMemoryReportRepository();
+  const callId = 'paged-call';
+  const base = Date.now();
+  await repository.recordCallStart({ callId, experimentId: 'E002', startedAt: new Date(base).toISOString() });
+  for (let index = 0; index < 5; index++) {
+    await repository.commitEvidence(commitInput(`paged-${index}`, callId, new Date(base + index * 1_000).toISOString()));
+  }
+  const first = await repository.listEvidence(2, 0);
+  const last = await repository.listEvidence(2, 4);
+  assert.equal(first.total, 5);
+  assert.equal(first.evidence.length, 2);
+  assert.equal(last.evidence.length, 1);
+  assert.ok(first.evidence[0].createdAt > first.evidence[1].createdAt);
+  assert.ok(first.evidence[1].createdAt > last.evidence[0].createdAt);
 });

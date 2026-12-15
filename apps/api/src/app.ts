@@ -101,15 +101,26 @@ export function buildApp(options: {
   });
 
   app.get('/api/report/evidence', async (request, reply) => {
-    const rawLimit = new URL(request.url, 'http://localhost').searchParams.get('limit');
+    const params = new URL(request.url, 'http://localhost').searchParams;
+    const rawLimit = params.get('limit');
+    const rawOffset = params.get('offset');
     const limit = rawLimit === null ? 20 : Number(rawLimit);
+    const offset = rawOffset === null ? 0 : Number(rawOffset);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
       return reply.code(400).send({ error: 'limit must be an integer from 1 to 50' });
     }
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: 'offset must be a non-negative integer' });
+    }
     try {
+      const page = await reportRepository.listEvidence(limit, offset);
       return {
         storageMode: reportRepository.storageMode,
-        evidence: await reportRepository.listEvidence(limit),
+        evidence: page.evidence,
+        total: page.total,
+        limit,
+        offset,
+        hasMore: offset + page.evidence.length < page.total,
       };
     } catch (error) {
       request.log.error({

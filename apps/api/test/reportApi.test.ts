@@ -26,7 +26,7 @@ test('report API returns baseline, anonymized evidence, and validates timeline l
   const initial = await app.inject({ method: 'GET', url: '/api/report' });
   assert.equal(initial.statusCode, 200);
   assert.equal(initial.json().storageMode, 'memory');
-  assert.equal(initial.json().report.humanityConfidence, 42);
+  assert.equal(initial.json().report.humanityConfidence, 10);
   assert.equal(initial.json().report.verdict, 'UNDER_REVIEW');
 
   const invalidLimit = await app.inject({ method: 'GET', url: '/api/report/evidence?limit=0' });
@@ -48,8 +48,12 @@ test('report API returns baseline, anonymized evidence, and validates timeline l
   const timeline = await app.inject({ method: 'GET', url: '/api/report/evidence?limit=10' });
   assert.equal(updated.statusCode, 200);
   assert.equal(updated.json().report.totalEvidence, 1);
-  assert.equal(updated.json().report.humanityConfidence, 44);
+  assert.equal(updated.json().report.humanityConfidence, 12);
   assert.equal(timeline.json().evidence.length, 1);
+  assert.equal(timeline.json().total, 1);
+  assert.equal(timeline.json().hasMore, false);
+  const badOffset = await app.inject({ method: 'GET', url: '/api/report/evidence?offset=-1' });
+  assert.equal(badOffset.statusCode, 400);
   assert.doesNotMatch(timeline.body, /private-call-sid/);
 
   const callSummary = await app.inject({

@@ -14,7 +14,7 @@ export interface BeliefUpdate extends BeliefState {
 }
 
 export const initialBeliefState: Readonly<BeliefState> = {
-  humanityConfidence: 42,
+  humanityConfidence: 10,
   evaluatorConfidence: 91,
   verdict: 'UNDER_REVIEW',
 };

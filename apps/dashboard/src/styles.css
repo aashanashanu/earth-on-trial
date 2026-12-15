@@ -1462,3 +1462,21 @@ a:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.pagination button {
+  width: auto;
+  padding: 0.5rem 1rem;
+}
+
+.pagination button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
