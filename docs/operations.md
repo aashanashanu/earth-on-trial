@@ -1,6 +1,6 @@
 # Operations and deployment
 
-This runbook describes the serverless Terraform configuration; it is not evidence that the stack is live. Obtain approval before provisioning resources or making live Twilio or Bedrock calls. See the [README deployment procedure](../README.md#optional-aws-serverless-deployment) and [infrastructure guide](infrastructure.md).
+This runbook describes the serverless Terraform configuration; it is not evidence that the stack is live. Obtain approval before provisioning resources or making live Twilio or Bedrock calls. See the [README AWS quick start](../README.md#aws-quick-start) and [infrastructure guide](infrastructure.md).
 
 ## Pre-deployment checklist
 
@@ -8,7 +8,7 @@ This runbook describes the serverless Terraform configuration; it is not evidenc
 2. Back up Terraform state and report data. Review the plan carefully, especially removals of the previous EC2, VPC, NAT Gateway, and ECR resources.
 3. Check current AWS, Bedrock, and Twilio pricing. Set billing alerts and call limits; alerts are not hard spending caps.
 4. Configure Standard `SecureString` parameters in Parameter Store. Never commit secrets or place them in Terraform variables/state.
-5. Restrict the GitHub `main` environment to the `main` branch before enabling the optional OIDC deployment role.
+5. Restrict the GitHub `main` environment to the `main` branch before enabling the optional OIDC deployment role, and configure its required variables from the [README AWS quick start](../README.md#aws-quick-start).
 
 ## Deployment and verification
 

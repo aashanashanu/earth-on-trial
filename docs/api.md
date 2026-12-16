@@ -16,7 +16,7 @@ Local development runs the Fastify API on port 3000 by default. In AWS, API Gate
 | `POST /voice/status` | Twilio call status callback | Validates signature, reconciles terminal status, and returns hangup TwiML. |
 | `GET /voice/relay` | Local Conversation Relay WebSocket upgrade | Validates the Twilio signature against the configured public WebSocket URL; unauthorized sockets close with code `1008`. In AWS, Twilio connects to the `websocket_url` output; API Gateway invokes the WebSocket Lambda and SQS FIFO worker. |
 
-Twilio HTTP routes expect `application/x-www-form-urlencoded`, `x-twilio-signature`, `TWILIO_AUTH_TOKEN`, and the exact `PUBLIC_BASE_URL`; missing configuration returns `503`, invalid signatures `403`, and unsupported content type `415`. The AWS relay URL is separate from the HTTPS webhook base. Configure webhook URLs and provider credentials as described in the [README](../README.md#phase-2-conversation-relay-voice-spike). Do not use the WebSocket as a general public API.
+Twilio HTTP routes expect `application/x-www-form-urlencoded`, `x-twilio-signature`, `TWILIO_AUTH_TOKEN`, and the exact `PUBLIC_BASE_URL`; missing configuration returns `503`, invalid signatures `403`, and unsupported content type `415`. The AWS relay URL is separate from the HTTPS webhook base. Configure webhook URLs and provider credentials as described in [Twilio setup](twilio-setup.md). Do not use the WebSocket as a general public API.
 
 The token limit is 10 requests per minute **per API process**, shared by all clients and including rejected attempts. It is not a distributed or per-user limit. Each browser token is valid for 300 seconds and is scoped to the configured TwiML App. It does not accept an arbitrary destination.
 
