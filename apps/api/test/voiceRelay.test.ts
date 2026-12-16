@@ -158,7 +158,7 @@ test('wrap-up waits for the caller to finish and processes the final answer', as
   const turns: string[] = [];
   const session = createRelaySession({
     socket,
-    remainingCallMs: () => 17_010,
+    remainingCallMs: () => 20_010,
     goodbyeGraceMs: 5,
     model: { async *streamResponse() { yield 'What else do you think?'; } },
     onCompletedTurn: ({ callerTurn }) => { turns.push(callerTurn); },
@@ -171,11 +171,78 @@ test('wrap-up waits for the caller to finish and processes the final answer', as
   await session.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'I think people can change.', last: true }));
   assert.deepEqual(turns, ['We help each other.', 'I think people can change.']);
   const messages = sent.map((message) => JSON.parse(message) as { type: string; token?: string; interruptible?: boolean });
-  assert.match(messages.at(-1)?.token ?? '', /humanity remains under review.*goodbye/i);
+  assert.match(messages.at(-1)?.token ?? '', /defending humanity.*trial is adjourned.*goodbye/i);
   assert.equal(messages.at(-1)?.interruptible, false);
   await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(JSON.parse(sent.at(-1)!).type, 'end');
   session.close();
+});
+
+test('serverless relay events close with a farewell when a prompt arrives near the deadline', async () => {
+  const { socket, sent } = createSocket();
+  let remaining = 180_000;
+  const setup = createRelaySession({
+    socket,
+    remainingCallMs: () => remaining,
+    model: { async *streamResponse() { yield 'A response.'; } },
+  });
+  await setup.handle(JSON.stringify({ type: 'setup', callSid: 'CA-serverless-wrap' }));
+  const initialState = setup.snapshot();
+  setup.close();
+
+  remaining = 40_000;
+  let generated = false;
+  const turn = createRelaySession({
+    socket,
+    initialState,
+    remainingCallMs: () => remaining,
+    model: {
+      async *streamResponse() {
+        generated = true;
+        yield 'This response should not run during wrap-up.';
+      },
+    },
+  });
+  await turn.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'People protect each other.' }));
+
+  const messages = parseSent(sent);
+  assert.equal(generated, false);
+  assert.match(spokenText(messages.at(-1)!.token), /defending humanity.*trial is adjourned.*goodbye/i);
+  assert.equal(turn.snapshot().ending, true);
+  turn.close();
+});
+
+test('serverless relay appends a farewell when dialogue uses the remaining wrap-up time', async () => {
+  const { socket, sent } = createSocket();
+  let remaining = 180_000;
+  const setup = createRelaySession({
+    socket,
+    remainingCallMs: () => remaining,
+    model: { async *streamResponse() { yield 'A response.'; } },
+  });
+  await setup.handle(JSON.stringify({ type: 'setup', callSid: 'CA-serverless-response' }));
+  const initialState = setup.snapshot();
+  setup.close();
+
+  remaining = 50_000;
+  const turn = createRelaySession({
+    socket,
+    initialState,
+    remainingCallMs: () => remaining,
+    model: {
+      async *streamResponse() {
+        remaining = 40_000;
+        yield 'I believe people can change.';
+      },
+    },
+  });
+  await turn.handle(JSON.stringify({ type: 'prompt', voicePrompt: 'People can learn from mistakes.' }));
+
+  const messages = parseSent(sent);
+  assert.match(spokenText(messages.at(-2)!.token), /people can change/i);
+  assert.match(spokenText(messages.at(-1)!.token), /trial is adjourned.*goodbye/i);
+  assert.equal(turn.snapshot().ending, true);
+  turn.close();
 });
 
 test('partial speech resets the silence timer without generating a response', async () => {

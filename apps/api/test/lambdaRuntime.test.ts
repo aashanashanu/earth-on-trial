@@ -140,9 +140,9 @@ test('signed inbound webhooks reserve a call and start a hashed deadline workflo
     status: 'ACTIVE',
     callSid,
     channel: 'phone',
-    deadlineMs: Date.now() + 240_000,
+    deadlineMs: Date.now() + 180_000,
     slotKey: 'SERVERLESS#SLOT#0',
-    expiresAt: Math.ceil((Date.now() + 240_000) / 1_000) + 300,
+    expiresAt: Math.ceil((Date.now() + 180_000) / 1_000) + 300,
   };
   let started: ServerlessCallState | undefined;
   const store: CallStateStore = {
@@ -159,7 +159,7 @@ test('signed inbound webhooks reserve a call and start a hashed deadline workflo
     process.env.PUBLIC_WEBSOCKET_URL = 'wss://socket.example.test/live';
     process.env.TWILIO_AUTH_TOKEN = 'test-auth-token';
     process.env.TWILIO_PHONE_NUMBER = '+15557654321';
-    process.env.MAX_CALL_DURATION_SECONDS = '240';
+    process.env.MAX_CALL_DURATION_SECONDS = '180';
     process.env.MAX_CONCURRENT_CALLS = '3';
     process.env.CALL_END_STATE_MACHINE_ARN = 'arn:aws:states:us-east-1:123456789012:stateMachine:test';
     delete process.env.DYNAMODB_HUMANITY_STATE_TABLE;

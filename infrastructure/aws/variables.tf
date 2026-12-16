@@ -29,7 +29,7 @@ variable "bedrock_model_id" {
 variable "max_call_duration_seconds" {
   description = "Maximum voice-call duration enforced by the serverless call controls."
   type        = number
-  default     = 240
+  default     = 180
 
   validation {
     condition     = var.max_call_duration_seconds >= 1 && var.max_call_duration_seconds <= 86400 && floor(var.max_call_duration_seconds) == var.max_call_duration_seconds

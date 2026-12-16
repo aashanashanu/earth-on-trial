@@ -15,7 +15,12 @@ import { createEvidenceProcessor } from './evidenceService.js';
 import { initializeLambdaSecrets } from './lambdaSecrets.js';
 import { createReportRepositoryFromEnvironment, hashCallId } from './reportRepository.js';
 import { connectionStateKey, serverlessCallKey } from './lambdaCallState.js';
-import { createRelaySession, type RelaySessionSnapshot } from './voiceRelay.js';
+import {
+  createRelaySession,
+  relayGoodbyeGraceMs,
+  relayWrapUpWindowMs,
+  type RelaySessionSnapshot,
+} from './voiceRelay.js';
 import type { RelayQueueMessage } from './lambdaWebSocket.js';
 
 interface CallState {
@@ -36,9 +41,11 @@ interface StoredSession {
   pk: string;
   turnIndex: number;
   history: RelaySessionSnapshot['history'];
+  wrapUpWindowMs?: number;
   expiresAt: number;
   lastEventId?: string;
   pendingReplies?: string[];
+  endPending?: boolean;
 }
 
 export interface RelayWorkerDependencies {
@@ -134,6 +141,18 @@ function workerDependencies(): RelayWorkerDependencies {
     }
   }
 
+  async function sendEndAfterGoodbye(connectionId: string, sessionKey: string, eventId: string): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, relayGoodbyeGraceMs));
+    if (!await post(connectionId, JSON.stringify({ type: 'end' }))) return;
+    await dynamo.send(new UpdateCommand({
+      TableName: table,
+      Key: { pk: sessionKey },
+      UpdateExpression: 'REMOVE endPending',
+      ConditionExpression: 'lastEventId = :eventId',
+      ExpressionAttributeValues: { ':eventId': eventId },
+    }));
+  }
+
   async function handle(message: RelayQueueMessage): Promise<void> {
     const connectionKey = connectionStateKey(message.connectionId);
     if (message.kind === 'connect') return;
@@ -201,12 +220,17 @@ function workerDependencies(): RelayWorkerDependencies {
           ExpressionAttributeValues: { ':eventId': message.eventId },
         }));
       }
+      if (delivered && stored.endPending) {
+        await sendEndAfterGoodbye(message.connectionId, sessionKey, message.eventId);
+      }
       return;
     }
     const initialState: RelaySessionSnapshot = {
       callSid: call.callSid,
       turnIndex: stored?.turnIndex ?? 0,
       history: stored?.history ?? [],
+      wrapUpWindowMs: stored?.wrapUpWindowMs ?? relayWrapUpWindowMs,
+      ending: false,
     };
     if (type === 'setup' && stored) return;
     const outgoing: string[] = [];
@@ -236,9 +260,11 @@ function workerDependencies(): RelayWorkerDependencies {
         errorType: error instanceof Error ? error.name : 'UnknownError',
       })),
     });
+    let ending = false;
     try {
       await session.handle(relayBody);
       const snapshot = session.snapshot();
+      ending = snapshot.ending;
       const expiresAt = Math.ceil(call.deadlineMs / 1_000) + 300;
       const currentCall = await get<CallState>(callKey);
       if (currentCall?.status === 'ACTIVE') {
@@ -248,9 +274,11 @@ function workerDependencies(): RelayWorkerDependencies {
             pk: sessionKey,
             turnIndex: snapshot.turnIndex,
             history: snapshot.history,
+            wrapUpWindowMs: snapshot.wrapUpWindowMs,
             expiresAt,
             lastEventId: message.eventId,
             pendingReplies: outgoing,
+            ...(ending ? { endPending: true } : {}),
           },
         }));
       }
@@ -272,6 +300,9 @@ function workerDependencies(): RelayWorkerDependencies {
         ConditionExpression: 'lastEventId = :eventId',
         ExpressionAttributeValues: { ':eventId': message.eventId },
       }));
+    }
+    if (delivered && ending) {
+      await sendEndAfterGoodbye(message.connectionId, sessionKey, message.eventId);
     }
   }
 

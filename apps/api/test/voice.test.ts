@@ -16,7 +16,7 @@ process.env.TWILIO_API_KEY_SID = `SK${'2'.repeat(32)}`;
 process.env.TWILIO_API_KEY_SECRET = 'test-api-secret';
 process.env.TWILIO_TWIML_APP_SID = `AP${'3'.repeat(32)}`;
 process.env.TWILIO_PHONE_NUMBER = '+15555550199';
-process.env.MAX_CALL_DURATION_SECONDS = '240';
+process.env.MAX_CALL_DURATION_SECONDS = '180';
 process.env.MAX_CONCURRENT_CALLS = '3';
 
 const callControl: CallControl = {

@@ -36,6 +36,8 @@ export interface RelaySessionSnapshot {
   callSid: string;
   turnIndex: number;
   history: DialogueMessage[];
+  wrapUpWindowMs: number;
+  ending: boolean;
 }
 
 interface RelayCallStartEvent {
@@ -80,9 +82,9 @@ const maxMessageCharacters = 1_200;
 const maxSpokenResponseCharacters = 1_200;
 const defaultDialogueTimeoutMs = 30_000;
 const silenceTimeoutMs = 30_000;
-const goodbyeGraceMs = 8_000;
-const wrapUpWindowMs = 45_000;
-const deadlineReserveMs = 12_000;
+export const relayGoodbyeGraceMs = 10_000;
+export const relayWrapUpWindowMs = 45_000;
+const deadlineReserveMs = 15_000;
 
 function speechToken(token: string): string {
   const escapedToken = token
@@ -148,6 +150,7 @@ export function createRelaySession(options: {
   let callSid = options.initialState?.callSid ?? '';
   let experiment = selectExperiment(callSid || 'unknown-call');
   let turnIndex = options.initialState?.turnIndex ?? 0;
+  let wrapUpWindowMs = options.initialState?.wrapUpWindowMs ?? relayWrapUpWindowMs;
   let history: DialogueMessage[] = (options.initialState?.history ?? [])
     .slice(-maxHistoryMessages)
     .map(({ role, content }) => ({ role, content: content.slice(0, maxMessageCharacters) }));
@@ -179,7 +182,7 @@ export function createRelaySession(options: {
     options.socket.send(JSON.stringify({ type: 'end' }));
   }
 
-  function sayGoodbye(token = 'Thank you for sharing your thoughts. Humanity remains under review. Goodbye.'): void {
+  function sayGoodbye(token = "Thank you for defending humanity. I've heard your case. The trial is adjourned. Goodbye."): void {
     if (closed || ending) return;
     ending = true;
     clearSilenceTimer();
@@ -188,7 +191,7 @@ export function createRelaySession(options: {
     activeController?.abort();
     activeController = undefined;
     relayText(options.socket, { token, last: true, interruptible: false });
-    silenceTimer = setTimeout(endSession, options.goodbyeGraceMs ?? goodbyeGraceMs);
+    silenceTimer = setTimeout(endSession, options.goodbyeGraceMs ?? relayGoodbyeGraceMs);
     silenceTimer.unref();
   }
 
@@ -303,6 +306,8 @@ export function createRelaySession(options: {
         callSid,
         turnIndex,
         history: history.map(({ role, content }) => ({ role, content })),
+        wrapUpWindowMs,
+        ending,
       };
     },
     async handle(rawMessage: string): Promise<void> {
@@ -324,11 +329,11 @@ export function createRelaySession(options: {
         if (callSid) {
           const remaining = options.remainingCallMs?.(callSid);
           if (remaining !== undefined) {
-            const wrapUpWindow = Math.min(wrapUpWindowMs, Math.max(deadlineReserveMs + 5_000, remaining / 4));
-            if (remaining <= wrapUpWindow) {
+            wrapUpWindowMs = Math.min(relayWrapUpWindowMs, Math.max(deadlineReserveMs + 5_000, remaining / 4));
+            if (remaining <= wrapUpWindowMs) {
               wrapUpRequested = true;
             } else {
-              wrapUpTimer = setTimeout(() => { wrapUpRequested = true; }, remaining - wrapUpWindow);
+              wrapUpTimer = setTimeout(() => { wrapUpRequested = true; }, remaining - wrapUpWindowMs);
               wrapUpTimer.unref();
             }
             deadlineTimer = setTimeout(sayGoodbye, Math.max(0, remaining - deadlineReserveMs));
@@ -376,10 +381,16 @@ export function createRelaySession(options: {
           turnIndex: currentTurnIndex,
           callerTurn: prompt,
         })) : Promise.resolve();
+        const remaining = callSid ? options.remainingCallMs?.(callSid) : undefined;
+        if (remaining !== undefined && remaining <= wrapUpWindowMs) wrapUpRequested = true;
         if (wrapUpRequested) {
           sayGoodbye();
         } else {
           await answer(prompt);
+          const remainingAfterAnswer = callSid ? options.remainingCallMs?.(callSid) : undefined;
+          if (!ending && remainingAfterAnswer !== undefined && remainingAfterAnswer <= wrapUpWindowMs) {
+            sayGoodbye();
+          }
         }
         await processing;
         return;
