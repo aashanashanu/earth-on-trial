@@ -40,6 +40,12 @@ const categoryByExperiment: Record<ExperimentId, EvidenceCategory> = {
   E003: 'LONG_TERM_REASONING',
 };
 
+const assumptionByExperiment: Record<ExperimentId, string> = {
+  E001: 'Human relationships are primarily transactional rather than motivated by genuine concern for others.',
+  E002: 'People help strangers primarily because they expect personal benefit.',
+  E003: 'People generally prioritize immediate rewards over long-term wellbeing.',
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -162,9 +168,18 @@ function buildEvaluatorPrompt(input: {
     'Do not calculate report confidence scores, report deltas, verdicts, or claim that anything has been committed.',
     'Summarize the caller argument; do not copy private contact details or credentials.',
     'Required fields: experimentId, category, callerArgument, argumentQuality, supportingReason, alienCounterargument, anomalyDetected, anomalyExplanation, evaluatorAssumptionChallenged, confidenceInAssessment.',
-    'argumentQuality must be a number from -1 to 1. confidenceInAssessment must be a number from 0 to 1.',
+    'argumentQuality is the signed direction and strength of the evidence about humanity in the active experiment, NOT the eloquence, plausibility, specificity, or quality of the argument itself.',
+    'Use positive argumentQuality for evidence of empathy or genuine connection (E001), cooperation or helping others (E002), or long-term reasoning and restraint (E003). Mutual benefit does not by itself negate genuine care or cooperation.',
+    'For E001, trust, understanding, emotional support, or shared experiences can be positive evidence of genuine connection even without sacrifice. For example, "People feel connected through understanding, trust, and shared purpose" is modestly positive, not zero.',
+    'Use negative argumentQuality for evidence against the relevant trait, such as purely transactional relationships (E001), exploitation or refusal to help (E002), or choosing short-term gratification at the expense of long-term wellbeing (E003). A coherent or truthful criticism is still negative evidence, not a reason to award points.',
+    'Use zero for irrelevant, vague, ambiguous, or balanced evidence that does not clearly favor either direction. Do not infer a positive trait merely from discussing or recognizing a problem; distinguish describing harm from taking action to address it.',
+    'Apply the same standard and comparable magnitude to positive and negative evidence. Use magnitudes up to 0.4 for ordinary behavior or limited examples, 0.5 to 0.7 for stronger evidence, and above 0.7 only for unusually strong evidence. For example, choosing fast food for convenience is modest negative evidence, not proof of serious harm or of what all humans do. Consider context and do not assume selfish motives or avoidable harm without evidence.',
+    'You see only this turn, not the earlier conversation. Do not guess missing context or the meaning of fragments. For example, "Personal control. On quick rewards." is ambiguous and scores zero; "Yes. They help each other." is too vague to establish empathy and scores zero for E001.',
+    'argumentQuality must be a number from -1 to 1, with magnitude reflecting the strength of the directional evidence. supportingReason must explain the direction assigned. confidenceInAssessment must be a number from 0 to 1.',
     'callerArgument, supportingReason, alienCounterargument, anomalyExplanation, and evaluatorAssumptionChallenged must all be strings.',
-    'anomalyDetected is a boolean, true only when the argument specifically challenges a stated assumption in the fictional evaluator model. If false, set both anomalyExplanation and evaluatorAssumptionChallenged to the empty string "", not false or null. If true, both must contain non-empty explanations.',
+    `VEX-9's tentative assumption for this experiment: "${assumptionByExperiment[input.experimentId]}"`,
+    'anomalyDetected is a boolean, true only when the turn gives a specific, relevant example or reason that challenges this assumption. A counterexample may challenge the assumption without disproving a generalization. Generic positive statements, unrelated facts, and examples consistent with the assumption are not anomalies. For E001, mentioning trust or shared purpose alone is positive but not an anomaly without a specific indication of genuine concern beyond mutual benefit. For E002, saying someone should help a stranger is positive but is not itself an anomaly: do not infer a selfless motive merely because a reward is not mentioned. Do not invent missing details.',
+    'If anomalyDetected is false, set both anomalyExplanation and evaluatorAssumptionChallenged to the empty string "", not false or null. If true, explain the challenge and identify the stated assumption in those fields.',
     `experimentId must be "${input.experimentId}" and category must be "${expectedCategory}".`,
     `Caller turn:\n${input.callerTurn.slice(0, 1_200)}`,
     repair,

@@ -26,7 +26,7 @@ EARTH: ON TRIAL is a voice-first fictional experience. Callers defend humanity b
 
 - Do not persist raw audio, full caller transcripts, caller phone numbers, or credentials in report records.
 - Keep active-call dialogue context bounded and temporary; remove it on disconnect or deadline, with TTL as a delayed-cleanup fallback.
-- Retain report, call-summary, and evidence records for no longer than 30 days.
+- Retain report, call-summary, and evidence records for no longer than 90 days.
 - Keep secrets in ignored local configuration or AWS Systems Manager SecureString parameters, never in source control or Terraform variables/state.
 - Treat provider alerts and application call limits as best-effort safeguards, not spending caps. Obtain approval before any billable provider calls or cloud provisioning.
 - Provide clear setup, API, architecture, operations, privacy, and known-limitations documentation.

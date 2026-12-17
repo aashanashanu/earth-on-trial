@@ -568,7 +568,7 @@ function HumanityReport() {
           <span className="note-trace" aria-hidden="true">〰</span>
         </section>
         <footer className="footer-note">
-          A science-fiction experience. Trial summaries are retained for up to 30 days.
+          A science-fiction experience. Trial summaries are retained for up to 90 days.
           <span>Last refresh: {formatTime(lastSuccessfulFetch)}.</span>
         </footer>
       </main>

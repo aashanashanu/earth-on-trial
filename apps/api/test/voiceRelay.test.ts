@@ -33,29 +33,22 @@ test('experiment selection is stable for the same call and selects a curated sce
   assert.ok(first.opening.length > 0);
 });
 
-test('experiment openings are direct questions without requesting examples or past events', () => {
-  const expected = [
-    {
-      sessionId: 'experiment-4',
-      id: 'E001',
-      opening: 'What helps people feel connected to each other?',
-    },
-    {
-      sessionId: 'experiment-0',
-      id: 'E002',
-      opening: 'Why do people help someone they do not know?',
-    },
-    {
-      sessionId: 'experiment-5',
-      id: 'E003',
-      opening: 'Why do people sometimes choose an easy reward now instead of a better result later?',
-    },
-  ];
+test('each experiment selects varied direct opening questions without changing experiment assignment', () => {
+  assert.equal(selectExperiment('experiment-4').id, 'E001');
+  assert.equal(selectExperiment('experiment-0').id, 'E002');
+  assert.equal(selectExperiment('experiment-5').id, 'E003');
 
-  for (const { sessionId, id, opening } of expected) {
-    const experiment = selectExperiment(sessionId);
-    assert.equal(experiment.id, id);
-    assert.equal(experiment.opening, opening);
+  const openings = new Map<string, Set<string>>();
+  for (let i = 0; i < 300; i++) {
+    const experiment = selectExperiment(`experiment-${i}`);
+    assert.match(experiment.opening, /\?$/);
+    assert.doesNotMatch(experiment.opening, /\b(example|tell me about a time)\b/i);
+    const choices = openings.get(experiment.id) ?? new Set<string>();
+    choices.add(experiment.opening);
+    openings.set(experiment.id, choices);
+  }
+  for (const id of ['E001', 'E002', 'E003']) {
+    assert.equal(openings.get(id)?.size, 4);
   }
 });
 
@@ -150,6 +143,7 @@ test('bounded dialogue context and turn numbering can be restored in another ses
   assert.deepEqual(turns, [5]);
   assert.ok(context?.messages.some(({ content }) => content === 'A response.'));
   assert.match(context?.systemPrompt ?? '', new RegExp(selectExperiment('CA-context').id));
+  assert.ok(context?.systemPrompt.includes(`Question under examination: ${selectExperiment('CA-context').opening}`));
   resumed.close();
 });
 

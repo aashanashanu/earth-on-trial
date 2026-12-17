@@ -28,7 +28,7 @@ Example empty in-memory report:
 {
   "storageMode": "memory",
   "report": {
-    "humanityConfidence": 10,
+    "humanityConfidence": 30,
     "evaluatorConfidence": 91,
     "verdict": "UNDER_REVIEW",
     "totalCalls": 0,

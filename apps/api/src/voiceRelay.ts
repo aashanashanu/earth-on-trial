@@ -59,21 +59,36 @@ interface Experiment {
   opening: string;
 }
 
-const experiments: Experiment[] = [
+const experiments: Array<Omit<Experiment, 'opening'> & { openings: string[] }> = [
   {
     id: 'E001',
     name: 'The Connected Species',
-    opening: 'What helps people feel connected to each other?',
+    openings: [
+      'What helps people feel connected to each other?',
+      'What makes someone feel understood by another person?',
+      'Why do people care about others who are different from them?',
+      'What helps people trust one another?',
+    ],
   },
   {
     id: 'E002',
     name: 'The Selfless Species',
-    opening: 'Why do people help someone they do not know?',
+    openings: [
+      'Why do people help someone they do not know?',
+      'What makes someone offer help when there is nothing to gain?',
+      'Why might someone help a stranger in trouble?',
+      'What encourages people to work together when times are hard?',
+    ],
   },
   {
     id: 'E003',
     name: 'The Inconsistent Species',
-    opening: 'Why do people sometimes choose an easy reward now instead of a better result later?',
+    openings: [
+      'Why do people sometimes choose an easy reward now instead of a better result later?',
+      'How do people choose between what feels good now and what is better later?',
+      'What helps people make choices that will benefit them in the future?',
+      'Why is it hard to give up something now for a better future?',
+    ],
   },
 ];
 
@@ -106,7 +121,8 @@ export function relayText(socket: RelaySocket, options: RelayTextOptions): void 
 
 export function selectExperiment(sessionId: string): Readonly<Experiment> {
   const digest = createHash('sha256').update(sessionId).digest();
-  return experiments[digest.readUInt32BE(0) % experiments.length];
+  const { id, name, openings } = experiments[digest.readUInt32BE(0) % experiments.length];
+  return { id, name, opening: openings[digest.readUInt32BE(4) % openings.length] };
 }
 
 function buildSystemPrompt(experiment: Experiment): string {

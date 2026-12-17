@@ -16,7 +16,7 @@ import {
   type ExperimentId,
 } from './evidence.js';
 
-const retentionSeconds = 30 * 24 * 60 * 60;
+const retentionSeconds = 90 * 24 * 60 * 60;
 const worldKey = 'WORLD#EARTH';
 
 export interface CallStart {

@@ -94,6 +94,52 @@ test('invalid evaluator output receives one constrained repair attempt', async (
   assert.match(prompts[1], /failed validation/);
 });
 
+test('evaluator is instructed to score directional evidence, not argument persuasiveness', async () => {
+  let prompt = '';
+  const evaluator = createEvidenceEvaluator({
+    async generate(input) {
+      prompt = input.prompt;
+      return JSON.stringify(validEvaluation);
+    },
+  });
+  await evaluator.evaluate({
+    experimentId: 'E002',
+    callerTurn: 'People exploit strangers when they can benefit.',
+    signal: new AbortController().signal,
+  });
+  assert.match(prompt, /signed direction and strength of the evidence about humanity/);
+  assert.match(prompt, /negative argumentQuality for evidence against the relevant trait/);
+  assert.match(prompt, /zero for irrelevant, vague, ambiguous, or balanced evidence/);
+  assert.match(prompt, /distinguish describing harm from taking action to address it/);
+  assert.match(prompt, /same standard and comparable magnitude to positive and negative evidence/);
+  assert.match(prompt, /magnitudes up to 0\.4 for ordinary behavior or limited examples/);
+});
+
+test('each experiment supplies its own assumption for anomaly detection', async () => {
+  const prompts: string[] = [];
+  for (const [experimentId, category] of [
+    ['E001', 'EMPATHY'],
+    ['E002', 'COOPERATION'],
+    ['E003', 'LONG_TERM_REASONING'],
+  ] as const) {
+    const evaluator = createEvidenceEvaluator({
+      async generate({ prompt }) {
+        prompts.push(prompt);
+        return JSON.stringify({ ...validEvaluation, experimentId, category });
+      },
+    });
+    await evaluator.evaluate({
+      experimentId,
+      callerTurn: 'People sometimes help others without expecting anything.',
+      signal: new AbortController().signal,
+    });
+  }
+  assert.match(prompts[0], /relationships are primarily transactional/);
+  assert.match(prompts[1], /help strangers primarily because they expect personal benefit/);
+  assert.match(prompts[2], /prioritize immediate rewards over long-term wellbeing/);
+  assert.ok(prompts.every((prompt) => prompt.includes('specific, relevant example or reason')));
+});
+
 test('invalid evaluator output after repair is rejected without a score update', async () => {
   let attempts = 0;
   const evaluator = createEvidenceEvaluator({

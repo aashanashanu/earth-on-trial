@@ -11,7 +11,7 @@ test('positive evidence raises humanity confidence and anomaly evidence challeng
 
   assert.equal(update.humanityDelta, 2);
   assert.equal(update.evaluatorDelta, -2);
-  assert.equal(update.humanityConfidence, 12);
+  assert.equal(update.humanityConfidence, 32);
   assert.equal(update.evaluatorConfidence, 89);
 });
 

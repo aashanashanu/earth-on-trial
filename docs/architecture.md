@@ -33,7 +33,7 @@ This depicts the intended AWS deployment, not a confirmed live deployment. Local
 3. Twilio opens the signed WebSocket. API Gateway invokes the WebSocket Lambda for each event; relay messages are queued FIFO and processed asynchronously by the worker. The worker deterministically selects an experiment, loads bounded conversation state, streams Bedrock dialogue text through the API Gateway Management API, and saves updated state.
 4. Interruption and disconnect events are handled across Lambda invocations. Twilio status callbacks update call records; disconnect deletes the conversation context but does not release the call slot until terminal call status is confirmed. A Step Functions Standard workflow waits to the absolute deadline and invokes the end-call Lambda. Its input contains only the hashed call key.
 
-The three experiments are E001, The Connected Species (empathy); E002, The Selfless Species (cooperation); and E003, The Inconsistent Species (long-term reasoning). Dialogue does not directly change the report. Relevant implementation: [app.ts](../apps/api/src/app.ts), [twilio.ts](../apps/api/src/twilio.ts), [voiceRelay.ts](../apps/api/src/voiceRelay.ts), and [callGuard.ts](../apps/api/src/callGuard.ts).
+The three experiments are E001, The Connected Species (empathy); E002, The Selfless Species (cooperation); and E003, The Inconsistent Species (long-term reasoning). Each has several opening questions; the experiment and opening are selected deterministically per call so the same question is used when a serverless session resumes. Dialogue does not directly change the report. Relevant implementation: [app.ts](../apps/api/src/app.ts), [twilio.ts](../apps/api/src/twilio.ts), [voiceRelay.ts](../apps/api/src/voiceRelay.ts), and [callGuard.ts](../apps/api/src/callGuard.ts).
 
 ### Evidence and report
 
@@ -46,7 +46,7 @@ Sources: [evidence.ts](../apps/api/src/evidence.ts), [evidenceService.ts](../app
 
 ## Fictional scoring
 
-Initial humanity confidence is 10, evaluator confidence is 91, and the verdict is `UNDER_REVIEW`. Humanity changes by symmetric rounding of `3 * argumentQuality`; evaluator confidence changes by symmetric rounding of `-3 * confidenceInAssessment` only for an anomaly. Each actual change is at most three points, and scores are bounded to 0–100.
+Initial humanity confidence is 30, evaluator confidence is 91, and the verdict is `UNDER_REVIEW`. Despite its historical name, `argumentQuality` measures the direction and strength of evidence for the relevant human trait, not how persuasive or articulate the caller is. Evidence for and against the trait is assessed using the same standard; ambiguous or irrelevant evidence is neutral. Each experiment supplies the evaluator with a tentative skeptical assumption, and an anomaly requires a specific, relevant challenge to that assumption. Humanity changes by symmetric rounding of `3 * argumentQuality`; evaluator confidence changes by symmetric rounding of `-3 * confidenceInAssessment` only for an anomaly. Each actual change is at most three points, and scores are bounded to 0–100. The model's assessment is probabilistic and can still be mistaken.
 
 Humanity confidence of at least 70 yields `HUMANITY_PRESERVED`; confidence of at most 20 combined with evaluator confidence of at least 80 yields `EXTINCTION_RECOMMENDED`; otherwise the verdict is `UNDER_REVIEW`. These are narrative indicators, not factual assessments of humanity.
 

@@ -41,10 +41,10 @@ test('evidence commits are idempotent and preserve an audit trail', async () => 
   assert.equal(duplicate.duplicate, true);
   assert.equal(report.totalCalls, 1);
   assert.equal(report.totalEvidence, 1);
-  assert.equal(report.humanityConfidence, 12);
+  assert.equal(report.humanityConfidence, 32);
   assert.equal(report.evaluatorConfidence, 89);
-  assert.equal(first.evidence.humanityBefore, 10);
-  assert.equal(first.evidence.humanityAfter, 12);
+  assert.equal(first.evidence.humanityBefore, 30);
+  assert.equal(first.evidence.humanityAfter, 32);
   assert.equal(report.latestEvidence?.callerArgument.includes('555-123-4567'), false);
   assert.equal(report.latestEvidence?.callerArgument.includes('test@example.com'), false);
 });
@@ -71,10 +71,10 @@ test('concurrent in-memory commits serialize without losing score updates', asyn
   const report = await repository.getReport();
 
   assert.equal(report.totalEvidence, 2);
-  assert.equal(report.humanityConfidence, 9);
+  assert.equal(report.humanityConfidence, 29);
 });
 
-test('expired call and evidence records disappear and report returns to fictional baseline', async () => {
+test('call and evidence records remain for 90 days and expire at the boundary', async () => {
   let now = Date.parse('2026-01-01T00:00:00.000Z');
   const repository = new InMemoryReportRepository({ clock: () => now });
   await repository.recordCallStart({
@@ -83,12 +83,19 @@ test('expired call and evidence records disappear and report returns to fictiona
     startedAt: new Date(now).toISOString(),
   });
   await repository.commitEvidence(commitInput('evidence-1', 'call-hash', new Date(now).toISOString()));
-  now += 31 * 24 * 60 * 60 * 1_000;
+  now += 90 * 24 * 60 * 60 * 1_000 - 1_000;
+
+  const retained = await repository.getReport();
+  assert.equal(retained.totalCalls, 1);
+  assert.equal(retained.totalEvidence, 1);
+  assert.equal(retained.humanityConfidence, 32);
+
+  now += 1_000;
 
   const report = await repository.getReport();
   assert.equal(report.totalCalls, 0);
   assert.equal(report.totalEvidence, 0);
-  assert.equal(report.humanityConfidence, 10);
+  assert.equal(report.humanityConfidence, 30);
   assert.equal(report.evaluatorConfidence, 91);
   assert.equal(await repository.listEvidence(20).then((page) => page.evidence.length), 0);
 });
@@ -109,13 +116,13 @@ test('report is reconstructed from only evidence that remains within retention',
     ...commitInput('recent-evidence', callId, new Date(now).toISOString()),
     evaluation: { ...evaluation, argumentQuality: 0.4, anomalyDetected: false, anomalyExplanation: '', evaluatorAssumptionChallenged: '' },
   });
-  now = Date.parse('2026-02-01T00:00:00.000Z');
+  now = Date.parse('2026-04-01T00:00:00.000Z');
 
   const report = await repository.getReport();
   const { evidence, total } = await repository.listEvidence(20);
   assert.equal(total, 1);
   assert.equal(report.totalEvidence, 1);
-  assert.equal(report.humanityConfidence, 11);
+  assert.equal(report.humanityConfidence, 31);
   assert.equal(evidence.length, 1);
   assert.equal(evidence[0].humanityDelta, 1);
 });
